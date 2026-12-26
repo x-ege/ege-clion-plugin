@@ -10,7 +10,7 @@ Windows 用户可选 MSVC 或原生 MinGW。
 ## 固定源码与原生构建
 
 插件在 Windows、macOS、Linux 默认生成原生源码项目，也可勾选使用 26.12.0 固定预编译 SDK。
-EGE 固定为 `5e79582907fef39c1142776b63795e6fb98bf813`，ccap 固定为
+EGE 固定为 `380a99f21b0826e8873639934538a39a90002f73`，ccap 固定为
 `d1876005be7e7cc0c370fadd05dbac6c658c4a17`。完整平台源码、CMake 模块和许可证随插件打包，
 生成项目的配置与编译不会下载依赖或自动运行 Git。
 
@@ -35,7 +35,7 @@ python3 scripts/package_ege_source.py --check
 ./gradlew test buildPlugin
 ```
 
-预编译 SDK 固定于 x-ege/xege-sdk b52ab6c6a5ee70f8071bed91f36b39286177d1f2，macOS universal、Linux x86_64、Windows MSVC x86/x64 与 MinGW x64。Windows 预编译模式默认 CLion GCC 13.1.0（POSIX/MSVCRT/SEH），其他已验证 MinGW 工具链显式设置 `-DEGE_MINGW_VARIANT=mingw64|codeblocks|redpanda`（单选匹配值）；SDK 会严格核对版本、CRT、线程和异常模型，不匹配请使用默认源码模式。其他架构使用源码模式。打包会检查资源 SHA256，且仅允许 SDK 固定清单中的预编译库。
+预编译 SDK 固定于 x-ege/xege-sdk 04810d4ddc1db7cc6669cb8fc53be2b08408cf67，macOS universal、Linux x86_64、Windows MSVC x86/x64 与 MinGW x64。Windows 预编译模式默认 CLion GCC 13.1.0（POSIX/MSVCRT/SEH），其他已验证 MinGW 工具链显式设置 `-DEGE_MINGW_VARIANT=mingw64|codeblocks|redpanda`（单选匹配值）；SDK 会严格核对版本、CRT、线程和异常模型，不匹配请使用默认源码模式。其他架构使用源码模式。打包会检查资源 SHA256，且仅允许 SDK 固定清单中的预编译库。
 
 维护者构建时，Gradle IntelliJ Plugin 1.x 默认在非 CI 环境下载 IntelliJ Platform 源码，
 用于源码导航。若不需要，可在 `intellij` 配置中设置 `downloadSources.set(false)`；
