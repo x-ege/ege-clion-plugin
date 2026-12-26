@@ -57,7 +57,38 @@ public class ClionWizardProbe {
         if(w instanceof Dialog d)return Objects.toString(d.getTitle(),"");
         return "";
     }
-    static void firstRunAuthorized()throws Exception{
+    // Normalize only presentation differences in this one known negative action.
+    static String normalizedLabel(String value){
+        return Objects.toString(value,"")
+            .replaceAll("(?is)<[^>]*>", "")
+            .replaceAll("(?i)&(?:apos|rsquo|#39|#x27|#8217|#x2019);", "'")
+            .replace('\u2019', '\'').replace('\u2018', '\'')
+            .replace('\u00a0', ' ')
+            .replaceAll("(?i)&nbsp;", " ")
+            .replaceAll("\\s+", " ").trim().toLowerCase(Locale.ROOT);
+    }
+    static boolean declineTelemetryLabel(String raw, String accessible){
+        String r=normalizedLabel(raw), a=normalizedLabel(accessible);
+        // Exact complete label only; never substring, never positive consent.
+        // Require consistency when both Swing sources describe a recognizable action.
+        return r.equals("don't send") && (a.isEmpty()||a.equals("don't send"))
+            || a.equals("don't send") && r.isEmpty();
+    }
+    public static void main(String[] args){
+        String[] yes={"Don't Send","Don’t Send","<html>Don&rsquo;t Send</html>",
+            "<html><b>Don&#39;t</b>&nbsp;Send</html>", "  Don&#x2019;t  Send  "};
+        for(String x:yes)if(!declineTelemetryLabel(x,"Don't Send"))
+            throw new AssertionError("negative label rejected: "+x);
+        if(!declineTelemetryLabel(null,"Don’t Send"))throw new AssertionError("accessible-only label rejected");
+        String[] no={"Send Anonymous Statistics","Don't Send Statistics","Don't Send / Continue",
+            "Please Don't Send","Don't Send?","No Thanks","Do Not Send",""};
+        for(String x:no)if(declineTelemetryLabel(x,""))throw new AssertionError("unexpected match: "+x);
+        if(declineTelemetryLabel("Send Anonymous Statistics","Don't Send")
+            ||declineTelemetryLabel("Don't Send","Send Anonymous Statistics"))
+            throw new AssertionError("conflicting accessible/raw labels accepted");
+        System.out.println("Exact negative telemetry label checks passed");
+    }
+    static boolean firstRunAuthorized()throws Exception{
         // Only the exact previously observed agreement, with explicit owner consent.
         // No license/trial/account actions, no other agreements.
         Object[] action=edt(()->{
@@ -73,12 +104,14 @@ public class ClionWizardProbe {
                     if(version&&cb!=null&&next!=null)return new Object[]{"agreement",center(cb),center(next),cb.isSelected()};
                 }
                 if(title(w).equalsIgnoreCase("Data Sharing")&&!telemetryDeclined){
-                    for(Component c:a)if(c instanceof AbstractButton b&&b.isEnabled()&&Objects.toString(b.getText(),"").matches("(?i)Don.t Send|Do Not Send|No Thanks"))return new Object[]{"telemetry",center(c)};
+                    for(Component c:a)if(c instanceof JButton b && b.isEnabled()
+                        &&declineTelemetryLabel(b.getText(),b.getAccessibleContext()==null?null:b.getAccessibleContext().getAccessibleName()))
+                        return new Object[]{"telemetry",center(c)};
                 }
             }
             return null;
         });
-        if(action==null)return;
+        if(action==null)return false;
         if(action[0].equals("agreement")){
             snap("approved-agreement-before");
             if(!(Boolean)action[3])rawClick((Point)action[1]);
@@ -89,13 +122,16 @@ public class ClionWizardProbe {
             rawClick((Point)action[1]);telemetryDeclined=true;write("Optional telemetry declined using visible negative button.");
         }
         Thread.sleep(2500);
+        return true;
     }
     static void rawClick(Point p)throws Exception{
         if(p==null)throw new IllegalStateException("Missing visible UI location");
         robot.mouseMove(p.x,p.y); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);Thread.sleep(450);
     }
     static void guard()throws Exception{
-        firstRunAuthorized();
+        // Agreement may transition directly to Data Sharing; inspect that new
+        // visible modal before the general safety boundary. Bounded only.
+        for(int i=0;i<2;i++)if(!firstRunAuthorized())break;
         String b=edt(()->{
             StringBuilder r=new StringBuilder();
             for(Window w:Window.getWindows())if(w.isShowing()&&boundary.matcher(title(w)).find())r.append(title(w)).append(';');
@@ -106,6 +142,10 @@ public class ClionWizardProbe {
             }
             return r.toString();
         });
+        if(b.startsWith("Data Sharing;")&&!telemetryDeclined&&firstRunAuthorized()){
+            guard();
+            return;
+        }
         if(!b.isEmpty())throw new IllegalStateException("BOUNDARY: explicit sign-in/license/consent prompt; no interaction "+b);
     }
     static Point center(Component c) {

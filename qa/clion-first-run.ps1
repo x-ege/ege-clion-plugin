@@ -7,10 +7,13 @@ $root=Join-Path $env:RUNNER_TEMP 'clion-263'
 New-Item -ItemType Directory $root -Force | Out-Null
 $javac=Join-Path $env:JAVA_HOME 'bin\javac.exe'
 $jar=Join-Path $env:JAVA_HOME 'bin\jar.exe'
+$java=Join-Path $env:JAVA_HOME 'bin\java.exe'
 $classes=Join-Path $root 'qa-classes'
 New-Item -ItemType Directory $classes -Force | Out-Null
 & $javac --release 17 -encoding UTF-8 -d $classes qa/ClionWizardProbe.java
 if($LASTEXITCODE){throw 'Java UI test harness compile failed'}
+& $java -cp $classes ClionWizardProbe
+if($LASTEXITCODE){throw 'Exact negative telemetry label self-test failed'}
 $manifest=Join-Path $root 'MANIFEST.MF'
 "Premain-Class: ClionWizardProbe`r`n" | Set-Content -Encoding ascii $manifest
 $agent=Join-Path $root 'probe.jar'
