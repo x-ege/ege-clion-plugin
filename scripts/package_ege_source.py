@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 from source_assets import validate_asset, validate_path
 
-EGE_COMMIT = '09387a806e3d8cafde84bf0bd91b775d681b27ac'
+EGE_COMMIT = '6995b76dae48aea1e0ac71c49a3cade459d70c35'
 CCAP_COMMIT = 'd1876005be7e7cc0c370fadd05dbac6c658c4a17'
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / 'assets'
@@ -117,7 +117,7 @@ def main():
         assert MANIFEST.read_text() == manifest(), 'Assets changed; regenerate the manifest from the pinned checkout'
         pins = (ASSETS / 'ege_src/source.properties').read_text()
         assert EGE_COMMIT in pins and CCAP_COMMIT in pins, 'Wrong source pins'
-        print('Verified all bundled asset SHA256 values; sources only, no precompiled libraries')
+        print('Verified all bundled asset SHA256 values; source and exact pinned SDK assets')
         return
     if args.checkout is None:
         parser.error('Provide the pinned XEGE checkout, or use --check')

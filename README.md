@@ -9,12 +9,12 @@ Windows 用户可选 MSVC 或原生 MinGW。
 
 ## 固定源码与原生构建
 
-插件现在在 Windows、macOS、Linux 上统一生成源码项目，不再携带预编译库。
-EGE 固定为 `09387a806e3d8cafde84bf0bd91b775d681b27ac`，ccap 固定为
+插件在 Windows、macOS、Linux 默认生成原生源码项目，也可勾选使用 26.12.0 固定预编译 SDK。
+EGE 固定为 `6995b76dae48aea1e0ac71c49a3cade459d70c35`，ccap 固定为
 `d1876005be7e7cc0c370fadd05dbac6c658c4a17`。完整平台源码、CMake 模块和许可证随插件打包，
 生成项目的配置与编译不会下载依赖或自动运行 Git。
 
-- Windows：支持 C++17 的 MSVC 或原生 MinGW，使用 GDI 后端。MSVC 需要 Visual Studio 2022/Build Tools 的“使用 C++ 的桌面开发”工作负载与 Windows SDK；CLion 选择对应 Visual Studio 工具链。CI 使用 `Visual Studio 17 2022`、x64。首次构建会编译 EGE/ccap，较旧预编译模式耗时更长；不再支持仅复制旧库而不编译依赖的模式。
+- Windows：支持 C++17 的 MSVC 或原生 MinGW，使用 GDI 后端。MSVC 需要 Visual Studio 2022/Build Tools 的“使用 C++ 的桌面开发”工作负载与 Windows SDK；CLion 选择对应 Visual Studio 工具链。CI 使用 `Visual Studio 17 2022`、x64。首次构建会编译 EGE/ccap，较旧预编译模式耗时更长；选择预编译模式可直接使用匹配的 MSVC x86/x64 或 MinGW x64 库。
 - macOS：Xcode Command Line Tools/AppleClang、CMake，使用系统 CoreGraphics/AppKit；最低目标版本 11.0。
 - Linux：C++17 工具链、CMake、pkg-config、Cairo/X11 开发包；运行窗口需要 X11 或 XWayland。
   Debian/Ubuntu 的包为 `build-essential cmake ninja-build pkg-config libcairo2-dev libx11-dev`。
@@ -35,7 +35,7 @@ python3 scripts/package_ege_source.py --check
 ./gradlew test buildPlugin
 ```
 
-打包会自动检查资源清单与内容，不允许加入预编译库。
+预编译 SDK 固定于 x-ege/xege-sdk 8b195a6f202ad9ade106bfb54a6a68920a2461ea，macOS universal、Linux x86_64、Windows MSVC x86/x64 与 MinGW x64。其他架构使用源码模式。打包会检查资源 SHA256，且仅允许 SDK 固定清单中的预编译库。
 
 维护者构建时，Gradle IntelliJ Plugin 1.x 默认在非 CI 环境下载 IntelliJ Platform 源码，
 用于源码导航。若不需要，可在 `intellij` 配置中设置 `downloadSources.set(false)`；

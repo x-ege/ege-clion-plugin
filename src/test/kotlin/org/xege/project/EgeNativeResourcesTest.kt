@@ -30,6 +30,16 @@ class EgeNativeResourcesTest {
         assertFalse(dir.walkTopDown().any { it.extension in listOf("a", "lib", "dll", "exe") })
     }
 
+    @Test fun `prebuilt generation imports exact SDK without source`() = project { dir ->
+        copier().generate(dir, "graph_5star.cpp", prebuilt = true)
+        assertTrue(File(dir, "ege/lib/linux/x86_64/libgraphics.a").isFile)
+        assertTrue(File(dir, "ege/lib/macOS/libgraphics.a").isFile)
+        assertTrue(File(dir, "ege/lib/msvc/x64/graphicsd.lib").isFile)
+        assertTrue(File(dir, "ege/lib/mingw64/libgraphics.a").isFile)
+        assertFalse(File(dir, "ege/src").exists())
+        assertTrue(File(dir, "ege/cmake/EgeSDK.cmake").isFile)
+    }
+
     @Test fun `conversion preserves existing sources and appends CMake integration`() = project { dir ->
         val cmake = "cmake_minimum_required(VERSION 3.13)\nproject(existing)\nadd_executable(app main.cpp)\n"
         File(dir, "CMakeLists.txt").writeText(cmake)

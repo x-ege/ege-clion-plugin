@@ -1,0 +1,156 @@
+{
+  "version": "26.12.0",
+  "candidate_only": true,
+  "source_commit": "6995b76dae48aea1e0ac71c49a3cade459d70c35",
+  "assembly": "local fallback; not GitHub's merged artifact",
+  "components": [
+    {
+      "path": "lib/linux/x86_64/libgraphics.a",
+      "source_commit": "6995b76dae48aea1e0ac71c49a3cade459d70c35",
+      "source": "GitHub Actions",
+      "run_id": 51880954092,
+      "artifact_id": 17885717462,
+      "artifact_zip_sha256": "acde2a0716a2bf0c5cb12fc14f5e6e271c6e1812d8b394b9eb28d9495e277b04",
+      "file_sha256": "550081507d75ac7c422e33c20a740866be5b7801661ee324f98bb7fcdab2a211"
+    },
+    {
+      "path": "lib/vs2022/x86/graphics.lib",
+      "source_commit": "6995b76dae48aea1e0ac71c49a3cade459d70c35",
+      "source": "GitHub Actions",
+      "run_id": 51880954092,
+      "artifact_id": 17885866550,
+      "artifact_zip_sha256": "8570967b672d250de797a649409a100e260ea03f2215de631e0ed7754a694878",
+      "file_sha256": "c3d2628631c5b06d8f80a49fd39da6aa8b435a77ce0d2fb0b6c7cb9fbc581e10"
+    },
+    {
+      "path": "lib/vs2019/x64/graphics.lib",
+      "source_commit": "6995b76dae48aea1e0ac71c49a3cade459d70c35",
+      "source": "GitHub Actions",
+      "run_id": 51880954092,
+      "artifact_id": 17885852350,
+      "artifact_zip_sha256": "46255feb2e88b9abaaf90c5a6fabda5e2103e0cab545918a741c25d4edf39eb7",
+      "file_sha256": "83d27a5e705698ae8a2f5ba4d7239f25edf630bf305d2b42f10092f3ae315761"
+    },
+    {
+      "path": "lib/mingw64/libgraphics.a",
+      "source_commit": "6995b76dae48aea1e0ac71c49a3cade459d70c35",
+      "source": "GitHub Actions",
+      "run_id": 51880954092,
+      "artifact_id": 17885708312,
+      "artifact_zip_sha256": "6cabb618571bc2d025834c0ec70659e53be2ab325f1f3271ea5e60e43602600b",
+      "file_sha256": "97f682d56e03fc601250dac33ff4ac378309961631e56e855fe67ec7eb0ca9ab"
+    },
+    {
+      "path": "lib/vs2022/x86/graphicsd.lib",
+      "source_commit": "6995b76dae48aea1e0ac71c49a3cade459d70c35",
+      "source": "GitHub Actions",
+      "run_id": 51880954092,
+      "artifact_id": 17885638461,
+      "artifact_zip_sha256": "f44cce99b086b7947538c0c8a82fb3c9f474573f37b2d7874e0793325407a268",
+      "file_sha256": "ed53f45b6afbceceb6f65e70c67216a918be45bfd8a9c85a05b23bd383545173"
+    },
+    {
+      "path": "lib/vs2022/x64/graphicsd.lib",
+      "source_commit": "6995b76dae48aea1e0ac71c49a3cade459d70c35",
+      "source": "GitHub Actions",
+      "run_id": 51880954092,
+      "artifact_id": 17885638481,
+      "artifact_zip_sha256": "a12ff4ecb72a8512acc1b93cc2e43800e8b61d67f3721517d0cb9dd74c15d841",
+      "file_sha256": "229d7040940c20314e43c4887ec5f5cbd2ddf0d2b13b3629f13cca92784c8fdd"
+    },
+    {
+      "path": "lib/mingw-w64-debian/libgraphics.a",
+      "source_commit": "6995b76dae48aea1e0ac71c49a3cade459d70c35",
+      "source": "GitHub Actions",
+      "run_id": 51880954092,
+      "artifact_id": 17885573526,
+      "artifact_zip_sha256": "a932a42d0e4948cd3a9a48805b2d3f74b3f688c0c8e75fd3c341452712bc49fb",
+      "file_sha256": "f006c93d3ceaee16b2bcddc6a313acd62ffcfb91a9bc717c681cecf367b8d5e3"
+    },
+    {
+      "path": "lib/vs2022/x64/graphics.lib",
+      "source_commit": "6995b76dae48aea1e0ac71c49a3cade459d70c35",
+      "source": "GitHub Actions",
+      "run_id": 51880954092,
+      "artifact_id": 17885349824,
+      "artifact_zip_sha256": "a0929606dd9020d246630bdaf0037e5cda673b3caed589c5fb24d589eb9a076a",
+      "file_sha256": "9f25ff4a63d4abf21ea0ee92d20e4e62a760a35985d517714b1ec94f2fba6183"
+    },
+    {
+      "path": "lib/vs2019/x86/graphics.lib",
+      "source_commit": "6995b76dae48aea1e0ac71c49a3cade459d70c35",
+      "source": "GitHub Actions",
+      "run_id": 51880954092,
+      "artifact_id": 17885172791,
+      "artifact_zip_sha256": "c6b5d3fe422c09e35e83da59cef8ebfaa9d1619f17a1e9dd5e13e48f6c32b30f",
+      "file_sha256": "f7c63ed12637eb723daba9a823fa6f209bacf9167ef1e96d9ffc49a3fa35cd64"
+    },
+    {
+      "path": "lib/vs2019/x86/graphicsd.lib",
+      "source_commit": "6995b76dae48aea1e0ac71c49a3cade459d70c35",
+      "source": "GitHub Actions",
+      "run_id": 51880954092,
+      "artifact_id": 17885143035,
+      "artifact_zip_sha256": "f396879efbb0fee6449b0827ec184c94e52ac4cbddb60ea637024f098713f5ea",
+      "file_sha256": "a872710b3d34228246bef375b163ba378f7ba99eabe52ecf547fa058331281c8"
+    },
+    {
+      "path": "lib/vs2019/x64/graphicsd.lib",
+      "source_commit": "6995b76dae48aea1e0ac71c49a3cade459d70c35",
+      "source": "GitHub Actions",
+      "run_id": 51880954092,
+      "artifact_id": 17884469649,
+      "artifact_zip_sha256": "91e80a092ffb518dac94aa9bcd5826bd7b495183536e4291548159f57e02481f",
+      "file_sha256": "8b0fdbfc2cfb31749f9cdba4b9044eb5433021962f8d87298732a4bda7b5cf88"
+    },
+    {
+      "path": "lib/codeblocks/libgraphics.a",
+      "source_commit": "6995b76dae48aea1e0ac71c49a3cade459d70c35",
+      "source": "GitHub Actions",
+      "run_id": 51880954092,
+      "artifact_id": 17886061803,
+      "artifact_zip_sha256": "5ad399473fc04e944dc798fac9d21a8350ac015599262634c818e24216c46d31",
+      "file_sha256": "8ad2aed096b47a058b7da447fec37f5626b46e84d8728f063ab732edb72b85dd"
+    },
+    {
+      "path": "lib/redpanda/libgraphics.a",
+      "source_commit": "6995b76dae48aea1e0ac71c49a3cade459d70c35",
+      "source": "GitHub Actions",
+      "run_id": 51880954092,
+      "artifact_id": 17885208081,
+      "artifact_zip_sha256": "f7227a01fda857f5b6775e7d8949387bbc114894b09b3337e848a5b838b73e52",
+      "file_sha256": "730a33d3058015e509e0aca0146d695fe9332061b2b199da338b47f962be250d"
+    },
+    {
+      "path": "lib/msvc/x64/graphics.lib",
+      "source_commit": "6995b76dae48aea1e0ac71c49a3cade459d70c35",
+      "source": "copy of lib/vs2019/x64/graphics.lib",
+      "file_sha256": "83d27a5e705698ae8a2f5ba4d7239f25edf630bf305d2b42f10092f3ae315761"
+    },
+    {
+      "path": "lib/msvc/x64/graphicsd.lib",
+      "source_commit": "6995b76dae48aea1e0ac71c49a3cade459d70c35",
+      "source": "copy of lib/vs2019/x64/graphicsd.lib",
+      "file_sha256": "8b0fdbfc2cfb31749f9cdba4b9044eb5433021962f8d87298732a4bda7b5cf88"
+    },
+    {
+      "path": "lib/msvc/x86/graphics.lib",
+      "source_commit": "6995b76dae48aea1e0ac71c49a3cade459d70c35",
+      "source": "copy of lib/vs2019/x86/graphics.lib",
+      "file_sha256": "f7c63ed12637eb723daba9a823fa6f209bacf9167ef1e96d9ffc49a3fa35cd64"
+    },
+    {
+      "path": "lib/msvc/x86/graphicsd.lib",
+      "source_commit": "6995b76dae48aea1e0ac71c49a3cade459d70c35",
+      "source": "copy of lib/vs2019/x86/graphicsd.lib",
+      "file_sha256": "a872710b3d34228246bef375b163ba378f7ba99eabe52ecf547fa058331281c8"
+    },
+    {
+      "path": "lib/macOS/libgraphics.a",
+      "source_commit": "6995b76dae48aea1e0ac71c49a3cade459d70c35",
+      "source": "isolated local Mac universal build via utils/release.sh; min deployment 11.0; per-arch graph_5star/camera_base and all extracted demo links passed",
+      "file_sha256": "d225f96bf65d242123e8e28ddcaa1e356dd1aedc710516da133632b3d2a90273",
+      "local_build_log": "xege-26.12-macos-package-6995b76.log"
+    }
+  ]
+}

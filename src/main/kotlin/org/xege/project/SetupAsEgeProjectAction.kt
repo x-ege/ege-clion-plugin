@@ -140,7 +140,7 @@ class SetupAsEgeProjectAction : AnAction() {
                 indicator.text = XegeBundle.message("setup.task.initializing")
                 
                 try {
-                    ResourceCopyHelper.generateProject(projectDir, settings.demoOption.fileName, indicator)
+                    ResourceCopyHelper.generateProject(projectDir, settings.demoOption.fileName, indicator, settings.prebuilt)
 
                     indicator.fraction = 0.9
                     indicator.text = XegeBundle.message("setup.task.finalizing")
@@ -156,7 +156,7 @@ class SetupAsEgeProjectAction : AnAction() {
                     
                     // 在 EDT 线程上显示成功消息
                     ApplicationManager.getApplication().invokeLater {
-                        val typeText = XegeBundle.message("setup.success.source")
+                        val typeText = XegeBundle.message(if (settings.prebuilt) "setup.success.prebuilt" else "setup.success.source")
                         Messages.showInfoMessage(
                             project,
                             XegeBundle.message("setup.success.message", typeText),

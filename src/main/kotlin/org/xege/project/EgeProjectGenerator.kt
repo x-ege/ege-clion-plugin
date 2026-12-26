@@ -239,7 +239,8 @@ private fun getDemoLabel(): String = XegeBundle.message("options.demo.label")
  * 保存项目创建选项
  */
 data class EgeProjectSettings(
-    val demoOption: DemoOption = DemoOptionsManager.getDemoOptions().first()
+    val demoOption: DemoOption = DemoOptionsManager.getDemoOptions().first(),
+    val prebuilt: Boolean = false
 )
 
 /**
@@ -308,7 +309,7 @@ class DemoComboBoxRenderer : DefaultListCellRenderer() {
  * 在新建项目向导中显示项目选项
  */
 class EgeProjectGeneratorPeer : ProjectGeneratorPeer<EgeProjectSettings> {
-    private val sourceLabel = JLabel(XegeBundle.message("options.label.native.source"))
+    private val sourceLabel = JCheckBox(XegeBundle.message("options.label.prebuilt"), false)
     private val demoOptions = DemoOptionsManager.getDemoOptions()
     private val demoOptionComboBox = JComboBox(demoOptions)
     private val descriptionLabel = JLabel()
@@ -394,7 +395,8 @@ class EgeProjectGeneratorPeer : ProjectGeneratorPeer<EgeProjectSettings> {
 
     override fun getSettings(): EgeProjectSettings {
         return EgeProjectSettings(
-            demoOption = demoOptionComboBox.selectedItem as DemoOption
+            demoOption = demoOptionComboBox.selectedItem as DemoOption,
+            prebuilt = sourceLabel.isSelected
         )
     }
 
@@ -520,7 +522,7 @@ class EgeProjectGenerator : CLionProjectGenerator<EgeProjectSettings>() {
         val targetPath = File(targetDir.path)
 
         try {
-            ResourceCopyHelper.generateProject(targetPath, settings.demoOption.fileName, indicator)
+            ResourceCopyHelper.generateProject(targetPath, settings.demoOption.fileName, indicator, settings.prebuilt)
 
             indicator.fraction = 1.0
             indicator.text = XegeBundle.message("generator.task.file.copy.complete")

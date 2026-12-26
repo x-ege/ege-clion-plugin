@@ -8,9 +8,9 @@ import re
 import stat
 import zipfile
 from pathlib import Path
-from source_assets import validate_asset, validate_path
+from source_assets import validate_asset, validate_path, SDK_ARCHIVES
 
-EGE_COMMIT = '09387a806e3d8cafde84bf0bd91b775d681b27ac'
+EGE_COMMIT = '6995b76dae48aea1e0ac71c49a3cade459d70c35'
 CCAP_COMMIT = 'd1876005be7e7cc0c370fadd05dbac6c658c4a17'
 REQUIRED = {
     'assets/ege_src/CMakeLists.txt',
@@ -71,7 +71,9 @@ def main():
             data = resources[name]
             assert hashlib.sha256(data).hexdigest() == checksum, f'Packaged checksum mismatch: {name}'
             validate_asset(name, data)
-            assert 'ege_bundle/' not in name, f'Legacy precompiled bundle: {name}'
+    
+        assert {'assets/' + n for n in SDK_ARCHIVES} <= actual, 'Missing pinned SDK archives'
+        assert resources['assets/ege_bundle/source-commit.txt'].decode().strip() == EGE_COMMIT, 'Wrong SDK core pin'
         assert REQUIRED <= actual, f'Missing runtime resources: {REQUIRED-actual}'
         pins = resources['assets/ege_src/source.properties'].decode()
         assert EGE_COMMIT in pins and CCAP_COMMIT in pins, 'Wrong source pins'
@@ -86,7 +88,7 @@ def main():
             'resource_jar': resource_jar, 'verified_assets': len(expected),
             'verified_source_files': sum(n.startswith('assets/ege_src/') for n in expected),
             'ege_commit': EGE_COMMIT, 'ccap_commit': CCAP_COMMIT,
-            'all_manifest_checksums_match': True, 'precompiled_binaries': 0,
+            'all_manifest_checksums_match': True, 'pinned_sdk_archives': len(SDK_ARCHIVES),
             'required_runtime_resources_and_licenses_present': True,
         }
     if args.report:

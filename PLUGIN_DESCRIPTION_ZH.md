@@ -6,7 +6,7 @@
 - Windows、macOS、Linux 使用同一套固定、随插件打包的源码，在目标机原生编译。
 - Windows 使用 GDI，macOS 使用 CoreGraphics，Linux 使用 Cairo/X11。
 - 包含绘图、游戏、算法、相机示例与图片资源。
-- 无预编译库混装，无生成项目构建时下载。
+- 默认原生源码，可选使用固定的 26.12.0 原生 SDK 预编译库，无生成项目构建时下载。
 - 转换项目保留现有源码和 CMake，冲突资源会报告错误而不会覆盖。
 
 需要支持 C++17 的工具链及 CMake。macOS 需要 Xcode Command Line Tools；

@@ -111,7 +111,7 @@ class CreateEgeProjectAction : AnAction() {
                     val targetDir = File(projectPath)
                     targetDir.mkdirs()
 
-                    ResourceCopyHelper.generateProject(targetDir, settings.demoOption.fileName, indicator)
+                    ResourceCopyHelper.generateProject(targetDir, settings.demoOption.fileName, indicator, settings.prebuilt)
 
                     indicator.fraction = 0.9
                     indicator.text = XegeBundle.message("create.task.finalizing")

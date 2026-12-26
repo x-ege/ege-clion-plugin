@@ -80,10 +80,12 @@ def main():
         plugin_jar.write_bytes(matches[0])
     classpath = os.pathsep.join(str(p.resolve()) for p in [plugin_jar, *runtime])
 
-    def generate(project, demo=None):
+    def generate(project, demo=None, prebuilt=False):
         command = [args.java, '-cp', classpath, 'org.xege.project.EgeNativeSmokeTool', project]
         if demo:
             command.append(demo)
+        if prebuilt:
+            command.append("prebuilt")
         run(command, root / f'{project.name}-generate.log', timeout=60)
 
     fresh = root / 'fresh camera project'
@@ -129,8 +131,18 @@ add_custom_target(existing-app_ege_assets)
     require((converted / '.gitignore').read_text() == 'user-ignore\n', 'Conversion changed user ignore')
     require((converted / '.vscode/settings.json').read_text() == '{"user": true}\n', 'Conversion changed user settings')
 
+    sdk_project = root / 'prebuilt sdk project'
+    generate(sdk_project, 'graph_5star.cpp', prebuilt=True)
+    require((sdk_project / 'ege/source-commit.txt').is_file(), 'SDK provenance missing')
+    require(not (sdk_project / 'ege/src').exists(), 'Unexpected source in SDK mode')
+    sdk_app = sdk_project / 'app with spaces'
+    sdk_app.mkdir()
+    (sdk_app / 'window_smoke.cpp').write_bytes((app / 'window_smoke.cpp').read_bytes())
+    (sdk_app / 'CMakeLists.txt').write_bytes((app / 'CMakeLists.txt').read_bytes())
+    sdk_entry = sdk_project / 'CMakeLists.txt'
+    sdk_entry.write_text(sdk_entry.read_text().replace(include, 'add_subdirectory("app with spaces")\n' + include), encoding='utf-8')
     results = []
-    for project, names in [(fresh, ['ege-demo', 'native-window-smoke']), (converted, ['existing-app'])]:
+    for project, names in [(fresh, ['ege-demo', 'native-window-smoke']), (converted, ['existing-app']), (sdk_project, ['ege-demo', 'native-window-smoke'])]:
         build = project / 'build with spaces'
         configure = [args.cmake, '-S', project, '-B', build]
         if system == 'Windows':
@@ -144,12 +156,18 @@ add_custom_target(existing-app_ege_assets)
             root / f'{project.name}-build.log', timeout=900)
         cache = (build / 'CMakeCache.txt').read_text(errors='replace')
         backend = {'Linux': 'CAIRO', 'Darwin': 'COREGRAPHICS', 'Windows': 'GDI'}[system]
-        require(f'EGE_RESOLVED_BACKEND:INTERNAL={backend}' in cache, 'Incorrect platform backend')
+        if project != sdk_project:
+            require(f'EGE_RESOLVED_BACKEND:INTERNAL={backend}' in cache, 'Incorrect platform backend')
         # XEGE compiles ccap into graphics itself; option() can retain a normal variable.
         camera_objects = [p for p in build.rglob('ccap_core*') if p.suffix in {'.o', '.obj'}]
         build_definition = build / ('ege/xege.vcxproj' if system == 'Windows' else 'build.ninja')
-        require(camera_objects and 'EGE_ENABLE_CAMERA_CAPTURE=1' in build_definition.read_text(errors='replace'),
-                'Camera sources were not compiled into XEGE')
+        if project != sdk_project:
+            require(camera_objects and 'EGE_ENABLE_CAMERA_CAPTURE=1' in build_definition.read_text(errors='replace'),
+                    'Camera sources were not compiled into XEGE')
+        else:
+            require(not camera_objects, 'Prebuilt mode recompiled source')
+            link_config = build / ('ege-demo.vcxproj' if system == 'Windows' else 'build.ninja')
+            require('graphics' in link_config.read_text(errors='replace'), 'SDK library not linked')
         compiler_configs = list((build / 'CMakeFiles').glob('*/CMakeCXXCompiler.cmake'))
         compiler = '\n'.join(p.read_text(errors='replace') for p in compiler_configs)
         if system == 'Windows':
@@ -167,7 +185,7 @@ add_custom_target(existing-app_ege_assets)
                 env = os.environ.copy()
                 env.pop('EGE_HEADLESS', None)
                 run(['xvfb-run', '-a', '-s', '-screen 0 1024x768x24', binary],
-                    root / 'linux-window.log', cwd=binary.parent, env=env, timeout=30)
+                    root / f'{project.name}-linux-window.log', cwd=binary.parent, env=env, timeout=30)
             results.append({'project': project.name, 'target': name, 'binary': str(binary), 'backend': backend})
     report = {'platform': system, 'zip_sha256': hashlib.sha256(zips[0].read_bytes()).hexdigest(),
               'generator': 'EgeResourceCopier from formal plugin ZIP', 'projects_with_spaces': True,

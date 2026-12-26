@@ -68,20 +68,20 @@ class EgeResourceCopier(private val open: (String) -> InputStream?) {
     }
 
     fun generate(target: File, demo: String? = null, beforePublish: (() -> Unit)? = null,
-                 progress: (String) -> Unit = {}) {
+                 prebuilt: Boolean = false, progress: (String) -> Unit = {}) {
         val canonical = target.canonicalFile
         synchronized(projectLocks.computeIfAbsent(canonical.path) { Any() }) {
-            generateLocked(canonical, demo, beforePublish, progress)
+            generateLocked(canonical, demo, beforePublish, prebuilt, progress)
         }
     }
 
-    private fun generateLocked(target: File, demo: String?, beforePublish: (() -> Unit)?, progress: (String) -> Unit) {
+    private fun generateLocked(target: File, demo: String?, beforePublish: (() -> Unit)?, prebuilt: Boolean, progress: (String) -> Unit) {
         val index = manifest()
         val selectedDemo = if (demo == null) "cmake_template/main.cpp" else "ege_demos/$demo"
         require(index.containsKey(selectedDemo) && (demo == null ||
             (demo.endsWith(".cpp") && !demo.contains('/') && !demo.contains('\\')))) { "Unknown EGE demo: $demo" }
         require(!Files.exists(File(target, "ege").toPath(), NOFOLLOW_LINKS)) {
-            "The ege directory already exists. Move it aside before installing the pinned native sources."
+            "The ege directory already exists. Move it aside before installing the pinned native resources."
         }
         require(!target.exists() || target.isDirectory) { "Project path is not a directory: $target" }
         require(target.isDirectory || target.mkdirs()) { "Cannot create project directory: $target" }
@@ -91,13 +91,14 @@ class EgeResourceCopier(private val open: (String) -> InputStream?) {
         val stage = Files.createTempDirectory(target.toPath(), ".xege-stage-").toFile()
         val installed = mutableListOf<OwnedPath>()
         try {
-            val selected = index.filterKeys { it.startsWith("ege_src/") ||
+            val selected = index.filterKeys { (if (prebuilt) it.startsWith("ege_bundle/") else it.startsWith("ege_src/")) ||
                 it.startsWith("cmake_template/") || it.startsWith("ege_demos/") }
             for ((path, checksum) in selected) {
                 progress(path)
                 val data = bytes(path)
                 require(sha256(data) == checksum) { "Corrupt EGE resource: $path" }
                 val relative = when {
+                    path.startsWith("ege_bundle/") -> "ege/" + path.removePrefix("ege_bundle/")
                     path.startsWith("ege_src/") -> "ege/" + path.removePrefix("ege_src/")
                     path == selectedDemo -> "main.cpp"
                     path == "cmake_template/gitignore.template" -> ".gitignore"
