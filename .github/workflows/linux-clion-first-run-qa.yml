@@ -1,0 +1,36 @@
+name: Native Linux CLion isolated GUI QA
+on:
+  push:
+    branches: [qa/linux-clion-first-run]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  first-run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download formal candidate artifact from exact run
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51988789138
+          name: plugin-artifact
+          path: qa-plugin
+      - name: Prepare disposable X11 desktop and native compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb openbox imagemagick tesseract-ocr tesseract-ocr-eng xdotool wmctrl x11-utils fonts-dejavu-core libcairo2-dev libx11-dev build-essential cmake ninja-build pkg-config
+      - name: Actual licensed IDE boundary and Xege wizard smoke
+        env:
+          EXPECTED_PLUGIN_SHA: "df51012bc0db555f20d26b21959f2a1fe27ceb857f59bdd72ac497e70d62f6a9"
+        run: bash qa/clion-linux-gui.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clion-native-linux-gui-263
+          path: qa-evidence/
+          retention-days: 7
