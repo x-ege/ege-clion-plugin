@@ -97,9 +97,18 @@ def main():
     app.mkdir()
     (app / 'window_smoke.cpp').write_bytes((REPO / 'tests/native/window_smoke.cpp').read_bytes())
     (app / 'random_contract.cpp').write_bytes((REPO / 'tests/native/random_contract.cpp').read_bytes())
+    extra_contracts = ['wide_format', 'stroke_tile', 'fill_index']
+    for contract in extra_contracts:
+        name = f'{contract}_contract_test.cpp'
+        (app / name).write_bytes((REPO / 'tests/native' / name).read_bytes())
     (app / 'CMakeLists.txt').write_text('''add_library(smoke-helper INTERFACE)
 add_executable(native-window-smoke window_smoke.cpp)
 add_executable(random-contract random_contract.cpp)
+add_executable(wide-format-contract wide_format_contract_test.cpp)
+if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(stroke-tile-contract stroke_tile_contract_test.cpp)
+    add_executable(fill-index-contract fill_index_contract_test.cpp)
+endif()
 target_link_libraries(native-window-smoke smoke-helper)
 add_custom_target(native-window-smoke_ege_assets)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -143,11 +152,17 @@ add_custom_target(existing-app_ege_assets)
     sdk_app.mkdir()
     (sdk_app / 'window_smoke.cpp').write_bytes((app / 'window_smoke.cpp').read_bytes())
     (sdk_app / 'random_contract.cpp').write_bytes((app / 'random_contract.cpp').read_bytes())
+    for contract in extra_contracts:
+        name = f'{contract}_contract_test.cpp'
+        (sdk_app / name).write_bytes((app / name).read_bytes())
     (sdk_app / 'CMakeLists.txt').write_bytes((app / 'CMakeLists.txt').read_bytes())
     sdk_entry = sdk_project / 'CMakeLists.txt'
     sdk_entry.write_text(sdk_entry.read_text().replace(include, 'add_subdirectory("app with spaces")\n' + include), encoding='utf-8')
     results = []
-    for project, names in [(fresh, ['ege-demo', 'native-window-smoke', 'random-contract']), (converted, ['existing-app']), (sdk_project, ['ege-demo', 'native-window-smoke', 'random-contract'])]:
+    targets = ['ege-demo', 'native-window-smoke', 'random-contract', 'wide-format-contract']
+    if system != 'Windows':
+        targets += ['stroke-tile-contract', 'fill-index-contract']
+    for project, names in [(fresh, targets), (converted, ['existing-app']), (sdk_project, targets)]:
         build = project / 'build with spaces'
         configure = [args.cmake, '-S', project, '-B', build]
         if args.windows_mingw:
@@ -194,8 +209,10 @@ add_custom_target(existing-app_ege_assets)
                      'Windows': magic[:2] == b'MZ'}[system], f'Wrong executable format: {binary}')
             for image in ('getimage.png', 'getimage.jpg'):
                 require((binary.parent / image).read_bytes() == (project / image).read_bytes(), f'Missing/copied wrong image: {image}')
-            if name == 'random-contract':
-                run([binary], root / f'{project.name}-random-contract.log', cwd=binary.parent, timeout=30)
+            if name.endswith('-contract'):
+                env = os.environ.copy()
+                env['EGE_HEADLESS'] = '1'
+                run([binary], root / f'{project.name}-{name}.log', cwd=binary.parent, env=env, timeout=30)
             if args.linux_window and name == 'native-window-smoke':
                 env = os.environ.copy()
                 env.pop('EGE_HEADLESS', None)

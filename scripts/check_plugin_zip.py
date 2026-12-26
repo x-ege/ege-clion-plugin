@@ -10,7 +10,7 @@ import zipfile
 from pathlib import Path
 from source_assets import validate_asset, validate_path, SDK_ARCHIVES
 
-EGE_COMMIT = '3a03bff935bcaad1284dcbb40c40b703bc0a9804'
+EGE_COMMIT = 'c61b0e2aee0f41a9c77fcaeff7b2f873842aca0e'
 CCAP_COMMIT = 'd1876005be7e7cc0c370fadd05dbac6c658c4a17'
 REQUIRED = {
     'assets/ege_src/CMakeLists.txt',
@@ -74,7 +74,7 @@ def main():
 
         assert {'assets/' + n for n in SDK_ARCHIVES} <= actual, 'Missing pinned SDK archives'
         assert resources['assets/ege_bundle/source-commit.txt'].decode().strip() == EGE_COMMIT, 'Wrong SDK core pin'
-        assert 'sdk.commit=4ea909f8854cf578e2a4935166f3d1fbe889327c' in resources['assets/ege_bundle/sdk.properties'].decode(), 'Wrong SDK pin'
+        assert 'sdk.commit=1a12b36cf2eeea819b7705922918a99ea1c9840a' in resources['assets/ege_bundle/sdk.properties'].decode(), 'Wrong SDK pin'
         assert {'assets/ege_bundle/LICENSE', 'assets/ege_bundle/CCAP-LICENSE', 'assets/ege_bundle/THIRD_PARTY_NOTICES.md', 'assets/ege_bundle/source/xege-26.12.0-source.tar.gz'} <= actual, 'Missing SDK licenses'
         assert REQUIRED <= actual, f'Missing runtime resources: {REQUIRED-actual}'
         pins = resources['assets/ege_src/source.properties'].decode()
