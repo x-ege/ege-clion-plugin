@@ -47,6 +47,9 @@ tasks {
     publishPlugin {
         token.set(System.getenv("PUBLISH_TOKEN"))
     }
+    runPluginVerifier {
+        ideVersions.set(listOf("CL-2023.3"))
+    }
     runIde {
         // 使用默认的 IDEA 实例进行调试
     }

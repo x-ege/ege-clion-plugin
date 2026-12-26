@@ -10,6 +10,11 @@ if(TARGET xege)
     message(FATAL_ERROR "EGE requires the target name 'xege'. Rename the existing target before adding EGE.")
 endif()
 if(EXISTS "${_ege_project_root}/ege/cmake/EgeSDK.cmake")
+    # CLion's verified bundled MinGW profile is the default in prebuilt mode.
+    # The SDK compares the actual compiler ABI and rejects mismatches.
+    if(MINGW AND NOT DEFINED EGE_MINGW_VARIANT)
+        set(EGE_MINGW_VARIANT "clion" CACHE STRING "XEGE SDK MinGW profile")
+    endif()
     include("${_ege_project_root}/ege/cmake/EgeSDK.cmake")
     set(_ege_link_target EGE::EGE)
 else()

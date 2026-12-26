@@ -54,10 +54,12 @@ def main():
     parser.add_argument('--cmake', default='cmake')
     parser.add_argument('--java', default='java')
     parser.add_argument('--linux-window', action='store_true')
+    parser.add_argument('--windows-mingw', type=Path, help='Compiler bin directory for the pinned CLion GCC 13.1 toolchain')
     args = parser.parse_args()
     system = platform.system()
     require(system in {'Linux', 'Darwin', 'Windows'}, f'Unsupported platform: {system}')
     require(not args.linux_window or system == 'Linux', '--linux-window requires Linux')
+    require(not args.windows_mingw or system == 'Windows', '--windows-mingw requires Windows')
     zips = list((args.kit / 'distributions').glob('*.zip'))
     require(len(zips) == 1, 'Kit must contain exactly one formal plugin ZIP')
     runtime = list((args.kit / 'native-smoke-runtime').glob('*.jar'))
@@ -94,8 +96,10 @@ def main():
     app = fresh / 'app with spaces'
     app.mkdir()
     (app / 'window_smoke.cpp').write_bytes((REPO / 'tests/native/window_smoke.cpp').read_bytes())
+    (app / 'random_contract.cpp').write_bytes((REPO / 'tests/native/random_contract.cpp').read_bytes())
     (app / 'CMakeLists.txt').write_text('''add_library(smoke-helper INTERFACE)
 add_executable(native-window-smoke window_smoke.cpp)
+add_executable(random-contract random_contract.cpp)
 target_link_libraries(native-window-smoke smoke-helper)
 add_custom_target(native-window-smoke_ege_assets)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -138,14 +142,22 @@ add_custom_target(existing-app_ege_assets)
     sdk_app = sdk_project / 'app with spaces'
     sdk_app.mkdir()
     (sdk_app / 'window_smoke.cpp').write_bytes((app / 'window_smoke.cpp').read_bytes())
+    (sdk_app / 'random_contract.cpp').write_bytes((app / 'random_contract.cpp').read_bytes())
     (sdk_app / 'CMakeLists.txt').write_bytes((app / 'CMakeLists.txt').read_bytes())
     sdk_entry = sdk_project / 'CMakeLists.txt'
     sdk_entry.write_text(sdk_entry.read_text().replace(include, 'add_subdirectory("app with spaces")\n' + include), encoding='utf-8')
     results = []
-    for project, names in [(fresh, ['ege-demo', 'native-window-smoke']), (converted, ['existing-app']), (sdk_project, ['ege-demo', 'native-window-smoke'])]:
+    for project, names in [(fresh, ['ege-demo', 'native-window-smoke', 'random-contract']), (converted, ['existing-app']), (sdk_project, ['ege-demo', 'native-window-smoke', 'random-contract'])]:
         build = project / 'build with spaces'
         configure = [args.cmake, '-S', project, '-B', build]
-        if system == 'Windows':
+        if args.windows_mingw:
+            compiler = args.windows_mingw.resolve()
+            configure += ['-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release',
+                          f'-DCMAKE_C_COMPILER={compiler / "gcc.exe"}',
+                          f'-DCMAKE_CXX_COMPILER={compiler / "g++.exe"}',
+                          f'-DCMAKE_RC_COMPILER={compiler / "windres.exe"}',
+                          '-DEGE_MINGW_VARIANT=clion']
+        elif system == 'Windows':
             configure += ['-G', 'Visual Studio 17 2022', '-A', 'x64']
         else:
             configure += ['-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release']
@@ -160,18 +172,19 @@ add_custom_target(existing-app_ege_assets)
             require(f'EGE_RESOLVED_BACKEND:INTERNAL={backend}' in cache, 'Incorrect platform backend')
         # XEGE compiles ccap into graphics itself; option() can retain a normal variable.
         camera_objects = [p for p in build.rglob('ccap_core*') if p.suffix in {'.o', '.obj'}]
-        build_definition = build / ('ege/xege.vcxproj' if system == 'Windows' else 'build.ninja')
+        build_definition = build / ('ege/xege.vcxproj' if system == 'Windows' and not args.windows_mingw else 'build.ninja')
         if project != sdk_project:
             require(camera_objects and 'EGE_ENABLE_CAMERA_CAPTURE=1' in build_definition.read_text(errors='replace'),
                     'Camera sources were not compiled into XEGE')
         else:
             require(not camera_objects, 'Prebuilt mode recompiled source')
-            link_config = build / ('ege-demo.vcxproj' if system == 'Windows' else 'build.ninja')
+            link_config = build / ('ege-demo.vcxproj' if system == 'Windows' and not args.windows_mingw else 'build.ninja')
             require('graphics' in link_config.read_text(errors='replace'), 'SDK library not linked')
         compiler_configs = list((build / 'CMakeFiles').glob('*/CMakeCXXCompiler.cmake'))
         compiler = '\n'.join(p.read_text(errors='replace') for p in compiler_configs)
         if system == 'Windows':
-            require('CMAKE_CXX_COMPILER_ID "MSVC"' in compiler, 'Windows job did not use MSVC')
+            expected = 'GNU' if args.windows_mingw else 'MSVC'
+            require(f'CMAKE_CXX_COMPILER_ID "{expected}"' in compiler, f'Windows job did not use {expected}')
         for name in names:
             binaries = [p for p in build.rglob(name + ('.exe' if system == 'Windows' else '')) if p.is_file()]
             require(len(binaries) == 1, f'Expected one native executable: {name}')
@@ -181,6 +194,8 @@ add_custom_target(existing-app_ege_assets)
                      'Windows': magic[:2] == b'MZ'}[system], f'Wrong executable format: {binary}')
             for image in ('getimage.png', 'getimage.jpg'):
                 require((binary.parent / image).read_bytes() == (project / image).read_bytes(), f'Missing/copied wrong image: {image}')
+            if name == 'random-contract':
+                run([binary], root / f'{project.name}-random-contract.log', cwd=binary.parent, timeout=30)
             if args.linux_window and name == 'native-window-smoke':
                 env = os.environ.copy()
                 env.pop('EGE_HEADLESS', None)
