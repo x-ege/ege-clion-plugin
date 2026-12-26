@@ -1,0 +1,23 @@
+import org.xege.project.EgeResourceCopier
+import java.io.File
+import java.nio.file.Files
+import java.util.concurrent.CancellationException
+fun cancellationAudit(assets: File) {
+    val dir = Files.createTempDirectory("xege-cancel-native-").toFile()
+    try {
+        File(dir, "CMakeLists.txt").writeText("# user")
+        File(dir, "main.cpp").writeText("// user source")
+        val ex = CancellationException("cancel before commit")
+        val actual = runCatching {
+            EgeResourceCopier { File(assets, it).takeIf { p -> p.isFile }?.inputStream() }.generate(dir,
+                beforeInstall = {
+                    check(dir.listFiles().orEmpty().filterNot { it.name.startsWith(".xege-stage-") }.map { it.name }.toSet() == setOf("CMakeLists.txt", "main.cpp"))
+                    throw ex
+                })
+        }.exceptionOrNull()
+        check(actual === ex)
+        check(dir.listFiles().orEmpty().map { it.name }.toSet() == setOf("CMakeLists.txt", "main.cpp"))
+        check(File(dir, "CMakeLists.txt").readText()=="# user")
+        println("PATCHED: cancellation before publication leaves exactly existing project files")
+    } finally { dir.deleteRecursively() }
+}

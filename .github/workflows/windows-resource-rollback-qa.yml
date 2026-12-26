@@ -1,0 +1,41 @@
+name: Native Windows JDK resource rollback regression
+on:
+  push:
+    branches: [qa/windows-clion-resource-rollback]
+permissions:
+  contents: read
+jobs:
+  actual-windows-jdk:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Run actual Windows JDK baseline and patched copy behavior (no IDE)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repo = $pwd.Path
+          $env:XEGE_ASSETS = Join-Path $repo assets
+          $src = Join-Path $repo 'qa/resource-rollback/src/main/kotlin'
+          New-Item -ItemType Directory -Path $src -Force | Out-Null
+          Copy-Item qa/resource-rollback/Audit.kt.fixture $src/Audit.kt
+          foreach($mode in 'baseline','patched'){
+            $env:XEGE_AUDIT_MODE = $mode
+            if($mode -eq 'baseline'){
+              git show 502960a14e166eb072690964df9f256e10a9ed98:src/main/kotlin/org/xege/project/EgeResourceCopier.kt | Set-Content -Encoding utf8 $src/EgeResourceCopier.kt
+              if ($LASTEXITCODE) { throw 'Baseline source unavailable' }
+              Copy-Item qa/resource-rollback/CancelBaseline.kt.fixture $src/Cancel.kt
+            } else {
+              Copy-Item src/main/kotlin/org/xege/project/EgeResourceCopier.kt $src/EgeResourceCopier.kt -Force
+              Copy-Item qa/resource-rollback/CancelPatched.kt.fixture $src/Cancel.kt -Force
+            }
+            .\gradlew.bat -p qa/resource-rollback --no-daemon run
+            if ($LASTEXITCODE) { throw "Actual native Windows $mode regression failed" }
+          }
