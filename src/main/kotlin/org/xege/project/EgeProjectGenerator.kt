@@ -526,7 +526,7 @@ class EgeProjectGenerator : CLionProjectGenerator<EgeProjectSettings>() {
                         baseDir.refresh(false, true)
                         // Match the built-in CMake wizard: link the directory
                         // explicitly so CLion loads targets and run configurations.
-                        CMakeWorkspace.getInstance(project).linkCMakeProject(File(baseDir.path))
+                        linkGeneratedCMakeProject(CMakeWorkspace.getInstance(project), File(baseDir.path))
                     }
                 }, ModalityState.nonModal(), project.disposed)
             }

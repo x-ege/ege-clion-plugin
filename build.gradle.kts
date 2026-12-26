@@ -48,7 +48,12 @@ tasks {
         token.set(System.getenv("PUBLISH_TOKEN"))
     }
     runPluginVerifier {
-        ideVersions.set(listOf("CL-2023.3"))
+        // Baseline verification is part of the build; CI also verifies the same
+        // delivered ZIP against the exact current CLion release.
+        ideVersions.set(listOf(providers.gradleProperty("clionVerifierIde").getOrElse("CL-2023.3")))
+        providers.gradleProperty("clionVerifierZip").orNull?.let {
+            distributionFile.set(file(it))
+        }
     }
     runIde {
         // 使用默认的 IDEA 实例进行调试
