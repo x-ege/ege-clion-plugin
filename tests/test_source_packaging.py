@@ -12,7 +12,7 @@ import zipfile
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / 'scripts'))
 import package_ege_source as pack
-from source_assets import validate_asset, validate_path
+from source_assets import check_required_resources, validate_asset, validate_path
 
 
 class SourcePackagingTest(unittest.TestCase):
@@ -55,6 +55,12 @@ class SourcePackagingTest(unittest.TestCase):
         (assets / 'ege_src/old.cpp').write_text('// replaced fixture\n')
         (assets / 'ege_demos').mkdir()
         (assets / 'ege_demos/example.cpp').write_text('// old demo\n')
+        (assets / 'resource-required.txt').write_text(
+            'ege_src/CMakeLists.txt\nege_src/LICENSE\nege_src/THIRD_PARTY_NOTICES.md\n'
+            'ege_src/3rdparty/ccap/CMakeLists.txt\nege_src/3rdparty/ccap/LICENSE\n'
+            'ege_src/licenses/AGPL-3.0.txt\nege_src/licenses/ccap-MIT.txt\n'
+            'ege_src/licenses/stb-MIT-or-public-domain.txt\nege_src/licenses/sdefl-sinfl-MIT-or-public-domain.txt\n'
+            'ege_demos/camera_demo_screen.h\nege_demos/macos-camera-info.plist\n')
         return source, camera, assets
 
     def import_fixture(self, source, camera, assets):
@@ -124,6 +130,24 @@ class SourcePackagingTest(unittest.TestCase):
         for name in ['../escape', '/absolute', 'a\\b', 'C:drive', 'src/./x', 'src//x', 'src/name\nline']:
             with self.subTest(name=name), self.assertRaises(ValueError):
                 validate_path(name)
+
+    def test_required_resource_authority_fails_closed(self):
+        for malformed in ['','ege_src/LICENSE\nege_src/LICENSE\n',
+                          'ege_src/../escape\n','unknown/LICENSE\n','ege_src/LICENSE\n\n']:
+            with self.subTest(malformed=malformed), self.assertRaises(ValueError):
+                check_required_resources(malformed.encode(), {'ege_src/LICENSE'})
+        with self.assertRaisesRegex(ValueError, 'Missing required resources'):
+            check_required_resources(b'ege_src/LICENSE\nege_src/NOTICE\n', {'ege_src/LICENSE'})
+        check_required_resources(b'ege_src/LICENSE\n', {'ege_src/LICENSE', 'ege_src/NOTICE'})
+
+    def test_missing_required_source_does_not_replace_existing_bundle(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source, camera, assets = self.fixture(Path(temporary))
+            (source / 'licenses/ccap-MIT.txt').unlink()
+            self.commit(source)
+            with self.assertRaisesRegex(ValueError, 'Missing tracked source resource'):
+                self.import_fixture(source, camera, assets)
+            self.assertEqual((assets / 'ege_src/old.cpp').read_text(), '// replaced fixture\n')
 
     def test_asset_symlink_directories_are_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:

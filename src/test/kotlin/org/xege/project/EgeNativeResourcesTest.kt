@@ -12,9 +12,9 @@ class EgeNativeResourcesTest {
         try { test(dir) } finally { dir.deleteRecursively() }
     }
 
-    @Test fun `every supported platform uses pinned native sources`() {
-        for (os in listOf("Windows 11", "Mac OS X", "Linux")) assertTrue(EgeBuildMode.usesSource(os))
-        assertFailsWith<IllegalArgumentException> { EgeBuildMode.usesSource("DarwinUnknown") }
+    @Test fun `supported platform validation is explicit`() {
+        for (os in listOf("Windows 11", "Mac OS X", "Linux")) requireSupportedPlatform(os)
+        assertFailsWith<IllegalArgumentException> { requireSupportedPlatform("DarwinUnknown") }
     }
 
     @Test fun `generation includes native backends camera helpers images and licenses`() = project { dir ->
@@ -70,6 +70,23 @@ class EgeNativeResourcesTest {
             assertFalse(File(dir, "ege").exists())
             assertTrue(dir.listFiles().orEmpty().isEmpty())
         }
+    }
+
+    @Test fun `required resource authority is checksummed and missing manifest entries fail closed`() = project { dir ->
+        val altered = EgeResourceCopier { path ->
+            if (path == "resource-required.txt") "ege_src/LICENSE\n".byteInputStream() else resource(path)
+        }
+        assertFailsWith<IllegalArgumentException> { altered.generate(dir) }
+        assertTrue(dir.listFiles().orEmpty().isEmpty())
+        val absent = EgeResourceCopier { path ->
+            if (path == "resource-manifest.sha256") {
+                resource(path)!!.bufferedReader().use { reader ->
+                    reader.readLines().filterNot { it.endsWith("  ege_src/licenses/ccap-MIT.txt") }.joinToString("\n").byteInputStream()
+                }
+            } else resource(path)
+        }
+        assertFailsWith<IllegalArgumentException> { absent.generate(dir) }
+        assertTrue(dir.listFiles().orEmpty().isEmpty())
     }
 
     @Test fun `unknown demo and existing EGE directory are not overwritten`() = project { dir ->

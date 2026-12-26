@@ -8,26 +8,10 @@ import re
 import stat
 import zipfile
 from pathlib import Path
-from source_assets import validate_asset, validate_path, SDK_ARCHIVES
+from source_assets import check_required_resources, validate_asset, validate_path, SDK_ARCHIVES
 
 EGE_COMMIT = '380a99f21b0826e8873639934538a39a90002f73'
 CCAP_COMMIT = 'd1876005be7e7cc0c370fadd05dbac6c658c4a17'
-REQUIRED = {
-    'assets/ege_src/CMakeLists.txt',
-    'assets/ege_src/cmake/EgeBackends.cmake',
-    'assets/ege_src/cmake/EgeSources.cmake',
-    'assets/ege_src/src/backend/linux/LinuxWindow.cpp',
-    'assets/ege_src/src/backend/macos/MacWindow.mm',
-    'assets/ege_src/3rdparty/ccap/src/ccap_imp_apple.mm',
-    'assets/ege_src/3rdparty/ccap/LICENSE', 'assets/ege_src/LICENSE',
-    'assets/ege_src/THIRD_PARTY_NOTICES.md', 'assets/ege_src/licenses/AGPL-3.0.txt',
-    'assets/ege_src/licenses/ccap-MIT.txt', 'assets/ege_src/licenses/stb-MIT-or-public-domain.txt',
-    'assets/ege_src/licenses/sdefl-sinfl-MIT-or-public-domain.txt',
-    'assets/ege_demos/camera_demo_screen.h', 'assets/ege_demos/macos-camera-info.plist',
-    'assets/ege_demos/getimage.png', 'assets/ege_demos/getimage.jpg',
-    'assets/cmake_template/CMakeLists_src.txt', 'assets/cmake_template/ege-project.cmake',
-    'assets/cmake_template/main.cpp', 'assets/ege_src/source.properties',
-}
 
 
 def validate_entry(entry):
@@ -78,8 +62,7 @@ def main():
         assert {'assets/' + n for n in SDK_ARCHIVES} <= actual, 'Missing pinned SDK archives'
         assert resources['assets/ege_bundle/source-commit.txt'].decode().strip() == EGE_COMMIT, 'Wrong SDK core pin'
         assert 'sdk.commit=04810d4ddc1db7cc6669cb8fc53be2b08408cf67' in resources['assets/ege_bundle/sdk.properties'].decode(), 'Wrong SDK pin'
-        assert {'assets/ege_bundle/LICENSE', 'assets/ege_bundle/CCAP-LICENSE', 'assets/ege_bundle/THIRD_PARTY_NOTICES.md', 'assets/ege_bundle/source/xege-26.12.0-source.tar.gz'} <= actual, 'Missing SDK licenses'
-        assert REQUIRED <= actual, f'Missing runtime resources: {REQUIRED-actual}'
+        check_required_resources(resources['assets/resource-required.txt'], (n.removeprefix('assets/') for n in actual))
         pins = resources['assets/ege_src/source.properties'].decode()
         assert EGE_COMMIT in pins and CCAP_COMMIT in pins, 'Wrong source pins'
         template = resources['assets/cmake_template/CMakeLists_src.txt'].decode()

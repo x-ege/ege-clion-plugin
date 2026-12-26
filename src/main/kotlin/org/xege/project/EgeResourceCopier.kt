@@ -63,6 +63,17 @@ class EgeResourceCopier internal constructor(
     private fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256")
         .digest(bytes).joinToString("") { "%02x".format(it) }
 
+    private fun validateResourcePath(path: String) {
+        require(!path.startsWith("/") && !path.contains('\\') && !path.contains(':') &&
+            path.none { it == '\u0000' || it == '\r' || it == '\n' } &&
+            path.split('/').none { it == ".." || it == "." || it.isEmpty() }) { "Unsafe resource path: $path" }
+    }
+
+    private fun verifiedBytes(index: Map<String, String>, path: String): ByteArray {
+        val checksum = index[path] ?: throw IOException("Incomplete EGE bundle: $path")
+        return bytes(path).also { require(sha256(it) == checksum) { "Corrupt EGE resource: $path" } }
+    }
+
     private fun manifest(): Map<String, String> {
         val entries = linkedMapOf<String, String>()
         bytes("resource-manifest.sha256").toString(Charsets.UTF_8).lineSequence()
@@ -70,21 +81,20 @@ class EgeResourceCopier internal constructor(
                 val parts = line.split("  ", limit = 2)
                 require(parts.size == 2 && parts[0].matches(Regex("[a-f0-9]{64}"))) { "Invalid resource manifest" }
                 val path = parts[1]
-                require(!path.startsWith("/") && !path.contains('\\') && !path.contains(':') &&
-                    path.split('/').none { it == ".." || it == "." || it.isEmpty() }) { "Unsafe resource path: $path" }
+                validateResourcePath(path)
                 require(entries.put(path, parts[0]) == null) { "Duplicate resource: $path" }
             }
-        for (path in listOf("ege_src/CMakeLists.txt", "ege_src/cmake/EgeBackends.cmake",
-            "ege_src/cmake/EgeSources.cmake", "ege_src/src/backend/linux/LinuxWindow.cpp",
-            "ege_src/src/backend/macos/MacWindow.mm", "ege_src/include/ege/win32_compat.h",
-            "ege_src/3rdparty/ccap/src/ccap_core.cpp", "ege_src/3rdparty/ccap/src/ccap_imp_apple.mm",
-            "ege_src/LICENSE", "ege_src/THIRD_PARTY_NOTICES.md",
-            "ege_src/licenses/AGPL-3.0.txt", "ege_src/licenses/ccap-MIT.txt",
-            "ege_src/licenses/stb-MIT-or-public-domain.txt", "ege_src/licenses/sdefl-sinfl-MIT-or-public-domain.txt",
-            "ege_src/3rdparty/ccap/LICENSE", "ege_src/source.properties",
-            "cmake_template/CMakeLists_src.txt", "cmake_template/ege-project.cmake",
-            "cmake_template/main.cpp", "ege_demos/camera_demo_screen.h",
-            "ege_demos/getimage.png", "ege_demos/getimage.jpg")) {
+        // This same checksum-bound list is used by the Python pack/ZIP verifier.
+        val required = verifiedBytes(entries, "resource-required.txt").toString(Charsets.UTF_8)
+            .split('\n').let { if (it.lastOrNull() == "") it.dropLast(1) else it }
+        require(required.isNotEmpty()) { "Empty required-resource list" }
+        val seen = mutableSetOf<String>()
+        for (path in required) {
+            validateResourcePath(path)
+            require(listOf("ege_src/", "ege_bundle/", "cmake_template/", "ege_demos/").any(path::startsWith)) {
+                "Invalid required-resource path: $path"
+            }
+            require(seen.add(path)) { "Duplicate required-resource: $path" }
             require(entries.containsKey(path)) { "Incomplete EGE bundle: $path" }
         }
         return entries
@@ -114,60 +124,18 @@ class EgeResourceCopier internal constructor(
         val stage = Files.createTempDirectory(target.toPath(), ".xege-stage-").toFile()
         val installed = mutableListOf<OwnedPath>()
         try {
-            val selected = index.filterKeys { (if (prebuilt) it.startsWith("ege_bundle/") else it.startsWith("ege_src/")) ||
-                it.startsWith("cmake_template/") || it.startsWith("ege_demos/") }
-            for ((path, checksum) in selected) {
-                progress(path)
-                val data = bytes(path)
-                require(sha256(data) == checksum) { "Corrupt EGE resource: $path" }
-                val relative = when {
-                    path.startsWith("ege_bundle/") -> "ege/" + path.removePrefix("ege_bundle/")
-                    path.startsWith("ege_src/") -> "ege/" + path.removePrefix("ege_src/")
-                    path == selectedDemo -> "main.cpp"
-                    path == "cmake_template/gitignore.template" -> ".gitignore"
-                    path.startsWith("cmake_template/") && path != "cmake_template/main.cpp" &&
-                        !path.removePrefix("cmake_template/").startsWith("CMakeLists_") -> path.removePrefix("cmake_template/")
-                    path.startsWith("ege_demos/") && !path.endsWith(".cpp") -> path.removePrefix("ege_demos/")
-                    else -> continue
-                }
-                val out = File(stage, relative)
-                out.parentFile.mkdirs()
-                out.writeBytes(data)
-            }
-            val includeLine = "include(\"\${CMAKE_CURRENT_LIST_DIR}/ege-project.cmake\")"
-            val content = if (originalCMake != null) {
-                val existing = originalCMake.toString(Charsets.UTF_8)
-                require(!existing.contains("ege-project.cmake")) { "Project already has EGE integration" }
-                existing + "\n# EGE native source integration\n" + includeLine + "\n"
-            } else bytes("cmake_template/CMakeLists_src.txt").toString(Charsets.UTF_8)
-            // Check every destination before installing anything. Existing user sources are preserved.
-            for (file in stage.listFiles().orEmpty()) {
-                val dest = File(target, file.name)
-                if (file.name in listOf("main.cpp", ".gitignore", ".vscode") && Files.exists(dest.toPath(), NOFOLLOW_LINKS)) continue
-                require(!Files.exists(dest.toPath(), NOFOLLOW_LINKS)) { "Refusing to overwrite existing project file: $dest" }
-            }
+            stageResources(stage, index, selectedDemo, prebuilt, progress)
+            val content = cmakeContent(originalCMake, index)
+            val stagedFiles = stage.listFiles().orEmpty().toList()
+            checkDestinations(stagedFiles, target)
             // Stage CMake before the final cancellation check. No cancellable work after
             // the first destination move: this is the publication commit boundary.
             val stagedCMake = File(stage, "CMakeLists.txt")
-            val stagedFiles = stage.listFiles().orEmpty()
             stagedCMake.writeText(content)
             beforeInstall?.invoke()
-            for (file in stagedFiles) {
-                val dest = File(target, file.name)
-                if (file.name in listOf("main.cpp", ".gitignore", ".vscode") && Files.exists(dest.toPath(), NOFOLLOW_LINKS)) continue
-                val owned = trackTree(file, dest)
-                Files.move(file.toPath(), dest.toPath())
-                installed.addAll(owned)
-            }
-            // Publish the CMake entrypoint only after all resources have been installed.
+            installResources(stagedFiles, target, installed)
             beforePublish?.invoke()
-            val currentCMake = if (Files.exists(cmake.toPath(), NOFOLLOW_LINKS)) {
-                require(!Files.isSymbolicLink(cmake.toPath())) { "CMake changed during generation" }
-                cmake.readBytes()
-            } else null
-            require(if (originalCMake == null) currentCMake == null else
-                currentCMake != null && originalCMake.contentEquals(currentCMake)) { "CMake changed during generation; preserving user edits" }
-            Files.move(stagedCMake.toPath(), cmake.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            publishCMake(stagedCMake, cmake, originalCMake)
         } catch (error: Exception) {
             val remaining = rollback(installed, target)
             if (remaining.isNotEmpty()) {
@@ -181,5 +149,71 @@ class EgeResourceCopier internal constructor(
         } finally {
             stage.deleteRecursively()
         }
+    }
+
+    private fun stageResources(stage: File, index: Map<String, String>, selectedDemo: String, prebuilt: Boolean,
+                               progress: (String) -> Unit) {
+        val selected = index.filterKeys { (if (prebuilt) it.startsWith("ege_bundle/") else it.startsWith("ege_src/")) ||
+            it.startsWith("cmake_template/") || it.startsWith("ege_demos/") }
+        for (path in selected.keys) {
+            progress(path)
+            val data = verifiedBytes(index, path)
+            val relative = when {
+                path.startsWith("ege_bundle/") -> "ege/" + path.removePrefix("ege_bundle/")
+                path.startsWith("ege_src/") -> "ege/" + path.removePrefix("ege_src/")
+                path == selectedDemo -> "main.cpp"
+                path == "cmake_template/gitignore.template" -> ".gitignore"
+                path.startsWith("cmake_template/") && path != "cmake_template/main.cpp" &&
+                    !path.removePrefix("cmake_template/").startsWith("CMakeLists_") -> path.removePrefix("cmake_template/")
+                path.startsWith("ege_demos/") && !path.endsWith(".cpp") -> path.removePrefix("ege_demos/")
+                else -> continue
+            }
+            val out = File(stage, relative)
+            out.parentFile.mkdirs()
+            out.writeBytes(data)
+        }
+    }
+
+    private fun cmakeContent(originalCMake: ByteArray?, index: Map<String, String>): String {
+        val includeLine = "include(\"\${CMAKE_CURRENT_LIST_DIR}/ege-project.cmake\")"
+        return if (originalCMake != null) {
+            val existing = originalCMake.toString(Charsets.UTF_8)
+            require(!existing.contains("ege-project.cmake")) { "Project already has EGE integration" }
+            existing + "\n# EGE native source integration\n" + includeLine + "\n"
+        } else verifiedBytes(index, "cmake_template/CMakeLists_src.txt").toString(Charsets.UTF_8)
+    }
+
+    private fun preserveExisting(file: File): Boolean =
+        file.name in setOf("main.cpp", ".gitignore", ".vscode") && Files.exists(file.toPath(), NOFOLLOW_LINKS)
+
+    private fun checkDestinations(stagedFiles: List<File>, target: File) {
+        // Check every destination before installing anything. Existing user sources are preserved.
+        for (file in stagedFiles) {
+            val dest = File(target, file.name)
+            if (preserveExisting(dest)) continue
+            require(!Files.exists(dest.toPath(), NOFOLLOW_LINKS)) { "Refusing to overwrite existing project file: $dest" }
+        }
+    }
+
+    private fun installResources(stagedFiles: List<File>, target: File, installed: MutableList<OwnedPath>) {
+        for (file in stagedFiles) {
+            val dest = File(target, file.name)
+            if (preserveExisting(dest)) continue
+            val owned = trackTree(file, dest)
+            Files.move(file.toPath(), dest.toPath())
+            installed.addAll(owned)
+        }
+    }
+
+    private fun publishCMake(stagedCMake: File, cmake: File, originalCMake: ByteArray?) {
+        // Publish the entrypoint only after all resources have been installed.
+        val currentCMake = if (Files.exists(cmake.toPath(), NOFOLLOW_LINKS)) {
+            require(!Files.isSymbolicLink(cmake.toPath())) { "CMake changed during generation" }
+            cmake.readBytes()
+        } else null
+        require(if (originalCMake == null) currentCMake == null else
+            currentCMake != null && originalCMake.contentEquals(currentCMake)) { "CMake changed during generation; preserving user edits" }
+        if (originalCMake == null) Files.move(stagedCMake.toPath(), cmake.toPath())
+        else Files.move(stagedCMake.toPath(), cmake.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
     }
 }

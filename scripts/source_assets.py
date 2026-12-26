@@ -17,6 +17,28 @@ def validate_path(name):
         raise ValueError(f'Unsafe asset path: {name!r}')
 
 
+def required_resources(data):
+    names = data.decode('utf-8').split('\n')
+    if names[-1] == '':
+        names.pop()
+    if not names:
+        raise ValueError('Empty required-resource list')
+    required = set()
+    for name in names:
+        validate_path(name)
+        if not name.startswith(('ege_src/', 'ege_bundle/', 'cmake_template/', 'ege_demos/')):
+            raise ValueError(f'Invalid required-resource path: {name}')
+        if name in required:
+            raise ValueError(f'Duplicate required-resource: {name}')
+        required.add(name)
+    return required
+
+
+def check_required_resources(data, available):
+    missing = required_resources(data) - set(available)
+    if missing:
+        raise ValueError(f'Missing required resources: {sorted(missing)}')
+
 SDK_ARCHIVES = {'ege_bundle/lib/clion/libgraphics.a': '44cdc4d050390bd5a18342e47c219907cfb5501320c5450a6efcd2ebb86a3235', 'ege_bundle/lib/codeblocks/libgraphics.a': '92a145849f57615528c1a93c6333e8679f2ae75ebe116ddfbd96601cdb22352d', 'ege_bundle/lib/linux/x86_64/libgraphics.a': '6e23acf31193a1d904c80d4463ffa466b9f3125168c5576ab48b8004ffb57de0', 'ege_bundle/lib/macOS/libgraphics.a': '3862c6884d24139b6b855300f461e3d4f6c803bb191e4470c51e757b2a820a81', 'ege_bundle/lib/mingw-w64-debian/libgraphics.a': '48cb97cc4f57b97ffe4b8567a99da63d0a36d0c64a463d7f60cc81ad6187a32f', 'ege_bundle/lib/mingw64/libgraphics.a': '92fc5bf07d8410883ef6e477fc8a2fb3d6d6c3a854df18160ae64233e79b5b06', 'ege_bundle/lib/msvc/x64/graphics.lib': '4bf9a518de7fdbd2060f04683ed4f18e68c631a0c28764470251ad34678fc952', 'ege_bundle/lib/msvc/x64/graphicsd.lib': '8b044687659d88cf23092d7eb738644b363b01a667ce74a1c2798a17594b0a9a', 'ege_bundle/lib/msvc/x86/graphics.lib': 'ab9e7a4899ee33b956c5cdf80596beeb5b29c812b842b82e0b01cf6d9be800ca', 'ege_bundle/lib/msvc/x86/graphicsd.lib': 'fd49b414208452b3e25f1e5503dc2713db07ea5e747ad3f0ff1dfeaf66465b90', 'ege_bundle/lib/redpanda/libgraphics.a': '62cb2112cf936ff81b14aa0e00c04025a5e0310f772cce9493544132f2d9711f'}
 
 def validate_asset(name, data=None):

@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from source_assets import validate_asset, validate_path
+from source_assets import check_required_resources, required_resources, validate_asset, validate_path
 
 EGE_COMMIT = '380a99f21b0826e8873639934538a39a90002f73'
 CCAP_COMMIT = 'd1876005be7e7cc0c370fadd05dbac6c658c4a17'
@@ -21,6 +21,8 @@ def manifest():
         if p.is_symlink():
             raise ValueError(f'Unexpected asset symlink: {p}')
     files = [p for p in entries if p.is_file() and p != MANIFEST]
+    check_required_resources((ASSETS / "resource-required.txt").read_bytes(),
+                             (p.relative_to(ASSETS).as_posix() for p in files))
     for p in files:
         validate_asset(p.relative_to(ASSETS).as_posix(), p.read_bytes())
     return ''.join(hashlib.sha256(p.read_bytes()).hexdigest() + '  ' +
@@ -80,21 +82,16 @@ def import_checkout(checkout):
         assert git(repo, 'rev-parse', 'HEAD') == commit, f'Wrong revision: {repo}'
         assert not git(repo, 'status', '--porcelain', '--untracked-files=no', '--ignore-submodules=untracked'), f'Tracked checkout files must be clean: {repo}'
     sources = tracked_blobs(source, EGE_COMMIT, ['src', 'include', 'cmake', 'CMakeLists.txt', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses'])
-    for name in ['THIRD_PARTY_NOTICES.md', 'licenses/AGPL-3.0.txt', 'licenses/ccap-MIT.txt',
-                 'licenses/stb-MIT-or-public-domain.txt', 'licenses/sdefl-sinfl-MIT-or-public-domain.txt']:
-        if name not in sources:
-            raise ValueError(f'Missing tracked source notice: {name}')
+    required = required_resources((ASSETS / 'resource-required.txt').read_bytes())
     camera = tracked_blobs(ccap, CCAP_COMMIT, ['src', 'include', 'CMakeLists.txt', 'LICENSE'])
     demo_names = [p.name for p in (ASSETS / 'ege_demos').glob('*.cpp')]
-    helpers = ['camera_demo_screen.h', 'macos-camera-info.plist']
-    demos = tracked_blobs(source, EGE_COMMIT, ['demo/' + name for name in demo_names + helpers])
-    for name in helpers:
-        if 'demo/' + name not in demos:
-            raise ValueError(f'Missing tracked demo helper: {name}')
-    for blobs in [sources, camera]:
-        for name in ['CMakeLists.txt', 'LICENSE']:
-            if name not in blobs:
-                raise ValueError(f'Missing tracked source file: {name}')
+    helpers = [name.removeprefix('ege_demos/') for name in sorted(required)
+               if name.startswith('ege_demos/') and name.endswith(('.h', '.plist'))]
+    demo_paths = ['demo/' + name for name in demo_names + helpers]
+    demos = tracked_blobs(source, EGE_COMMIT, demo_paths)
+    for path in demo_paths:
+        if path not in demos:
+            raise ValueError(f'Missing tracked demo resource: {path}')
     with tempfile.TemporaryDirectory(prefix='ege-source-', dir=ASSETS) as temporary:
         staged = Path(temporary) / 'ege_src'
         write_blobs(staged, sources)
@@ -102,6 +99,9 @@ def import_checkout(checkout):
         (staged / 'source.properties').write_text(
             f'ege.repository=https://github.com/x-ege/xege\nege.commit={EGE_COMMIT}\n'
             f'ccap.repository=https://github.com/wysaid/CameraCapture\nccap.commit={CCAP_COMMIT}\n')
+        for name in required:
+            if name.startswith('ege_src/') and not (staged / name.removeprefix('ege_src/')).is_file():
+                raise ValueError(f'Missing tracked source resource: {name}')
         staged_demos = Path(temporary) / 'demos'
         write_blobs(staged_demos, {path.removeprefix('demo/'): value for path, value in demos.items()})
         for path in staged_demos.iterdir():
