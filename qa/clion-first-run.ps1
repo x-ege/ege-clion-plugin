@@ -1,9 +1,22 @@
+param([Parameter(Mandatory=$true)][string]$PluginZip,[Parameter(Mandatory=$true)][string]$PluginSha)
 $ErrorActionPreference='Stop'
 if(!$env:GITHUB_ACTIONS -or !$env:RUNNER_TEMP){throw 'Disposable hosted runner required'}
 $out=Join-Path $pwd 'qa-evidence'
 New-Item -ItemType Directory $out -Force | Out-Null
 $root=Join-Path $env:RUNNER_TEMP 'clion-263'
 New-Item -ItemType Directory $root -Force | Out-Null
+$javac=Join-Path $env:JAVA_HOME 'bin\javac.exe'
+$jar=Join-Path $env:JAVA_HOME 'bin\jar.exe'
+$classes=Join-Path $root 'qa-classes'
+New-Item -ItemType Directory $classes -Force | Out-Null
+& $javac --release 17 -encoding UTF-8 -d $classes qa/ClionWizardProbe.java
+if($LASTEXITCODE){throw 'Java UI test harness compile failed'}
+$manifest=Join-Path $root 'MANIFEST.MF'
+"Premain-Class: ClionWizardProbe`r`n" | Set-Content -Encoding ascii $manifest
+$agent=Join-Path $root 'probe.jar'
+& $jar cfm $agent $manifest -C $classes .
+if($LASTEXITCODE){throw 'Java UI test harness package failed'}
+
 $archive=Join-Path $root 'CLion-2026.3.2.1.win.zip'
 $url='https://download.jetbrains.com/cpp/CLion-2026.3.2.1.win.zip'
 curl.exe --fail --location --silent --show-error --max-time 300 $url -o $archive
@@ -17,21 +30,34 @@ if($LASTEXITCODE -ne 0){throw 'Extraction failed'}
 Remove-Item -LiteralPath $archive
 $exe=(Get-ChildItem -LiteralPath $install -Recurse -File -Filter clion64.exe | Select-Object -First 1).FullName
 if(!$exe){throw 'CLion executable absent'}
-$home=Split-Path -Parent (Split-Path -Parent $exe)
-$info=Get-Content (Join-Path $home 'product-info.json') -Raw|ConvertFrom-Json
+$ideHome=Split-Path -Parent (Split-Path -Parent $exe)
+$info=Get-Content (Join-Path $ideHome 'product-info.json') -Raw|ConvertFrom-Json
 if($info.buildNumber -ne '263.9005.122'){throw 'Unexpected IDE build'}
 "IDE=$($info.version) build=$($info.buildNumber)" | Add-Content "$out/first-run.txt"
 # Isolated profile. No credentials, license import, EULA/consent settings, telemetry
-# suppression overrides, or UI clicks; first-run observation only.
-$profile=Join-Path $root 'profile'
-New-Item -ItemType Directory $profile -Force | Out-Null
-$propertyFile=Join-Path $profile 'idea.properties'
-$config=($profile+'\config').Replace('\','/')
-$system=($profile+'\system').Replace('\','/')
-$plugins=($profile+'\plugins').Replace('\','/')
-$logs=($profile+'\logs').Replace('\','/')
+# suppression overrides, or consent clicks. Ordinary project UI only after Welcome.
+$sandboxProfile=Join-Path $root 'profile'
+New-Item -ItemType Directory $sandboxProfile -Force | Out-Null
+$propertyFile=Join-Path $sandboxProfile 'idea.properties'
+$config=($sandboxProfile+'\config').Replace('\','/')
+$system=($sandboxProfile+'\system').Replace('\','/')
+$plugins=($sandboxProfile+'\plugins').Replace('\','/')
+$logs=($sandboxProfile+'\logs').Replace('\','/')
 @("idea.config.path=$config","idea.system.path=$system","idea.plugins.path=$plugins","idea.log.path=$logs") | Set-Content -Encoding ascii $propertyFile
 $env:CLION_PROPERTIES=$propertyFile
+$zip=(Resolve-Path -LiteralPath $PluginZip).Path
+if((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $PluginSha){throw 'Exact plugin ZIP SHA mismatch'}
+"Plugin ZIP SHA256=$PluginSha" | Add-Content "$out/first-run.txt"
+New-Item -ItemType Directory $plugins -Force | Out-Null
+Expand-Archive -LiteralPath $zip -DestinationPath $plugins
+$vmoptions=Join-Path $sandboxProfile 'clion.vmoptions'
+$default=Join-Path (Split-Path -Parent $exe) 'clion64.exe.vmoptions'
+if(!(Test-Path $default)){throw 'CLion default VM options absent'}
+Copy-Item -LiteralPath $default -Destination $vmoptions
+$project=Join-Path $root ('xege GUI '+[char]0x6D4B+[char]0x8BD5+' source')
+@("-javaagent:$agent","-Dxege.qa.out=$out","-Dxege.qa.project=$project") | Add-Content -Encoding utf8 $vmoptions
+$env:CLION_VM_OPTIONS=$vmoptions
+
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
@@ -42,6 +68,7 @@ public static class ClionObservation {
  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h,StringBuilder b,int n);
+ [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder b,int n);
  public static string[] Find(uint pid) {
   var r=new List<string>();EnumWindows((h,p)=>{uint actual;GetWindowThreadProcessId(h,out actual);if(actual!=pid||!IsWindowVisible(h))return true;var t=new StringBuilder(1024);var c=new StringBuilder(256);GetWindowText(h,t,t.Capacity);GetClassName(h,c,c.Capacity);r.Add(h.ToInt64()+" "+c+" "+t);return true;},IntPtr.Zero);return r.ToArray();
@@ -51,7 +78,8 @@ public static class ClionObservation {
 $p=$null
 try {
   $p=Start-Process -FilePath $exe -PassThru
-  $deadline=[DateTime]::UtcNow.AddSeconds(100)
+  $deadline=[DateTime]::UtcNow.AddSeconds(340)
+  $child=$null; $childWindow=$null
   $last=''
   while([DateTime]::UtcNow -lt $deadline -and !$p.HasExited){
     $w=@([ClionObservation]::Find($p.Id))
@@ -70,17 +98,47 @@ try {
       $graphics.Dispose()
       $bitmap.Save("$out/first-run-latest.png",[Drawing.Imaging.ImageFormat]::Png)
       $bitmap.Dispose()
-      if($state -match 'Welcome to CLion|Licenses|License Activation|User Agreement|Privacy Policy|JetBrains Account|Data Sharing|Activate|Trial'){
+      if($state -match 'Licenses|License Activation|User Agreement|Privacy Policy|JetBrains Account|Data Sharing|Activate|Trial'){
         "Explicit first-run boundary observed: $state" | Add-Content "$out/first-run.txt"
         break
       }
     }
+    # Verify the actual generated native process belongs to this disposable
+    # project's directory, not any unrelated desktop process.
+    $native=Get-Process -Name 'ege-demo' -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($project,[StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
+    if($native){
+      $owned=@([ClionObservation]::Find($native.Id)) | Where-Object {$_ -match 'Easy Graphics Engine'}
+      if($owned){
+        $child=$native
+        $childWindow=$owned[0]
+        $bounds=[Windows.Forms.Screen]::PrimaryScreen.Bounds
+        $bitmap=[Drawing.Bitmap]::new($bounds.Width,$bounds.Height)
+        $graphics=[Drawing.Graphics]::FromImage($bitmap)
+        $graphics.CopyFromScreen($bounds.Location,[Drawing.Point]::Empty,$bounds.Size)
+        $graphics.Dispose();$bitmap.Save("$out/native-ege-window.png",[Drawing.Imaging.ImageFormat]::Png);$bitmap.Dispose()
+      }
+    }
+    if(Test-Path "$out/ui-result.txt"){break}
     Start-Sleep -Seconds 3
     $p.Refresh()
   }
   "Observation complete. No prompts accepted and no account or trial activated manually."|Add-Content "$out/first-run.txt"
+  if(Test-Path "$out/ui-result.txt"){
+    $result=(Get-Content "$out/ui-result.txt" -Raw).Trim()
+    if($result -eq 'BUILD_RUN_REQUESTED' -and $child -and $childWindow -and (Test-Path "$out/native-ege-window.png")){
+      $handle=[IntPtr]([long](($childWindow -split ' ')[0]))
+      [void][ClionObservation]::PostMessage($handle,0x100,[IntPtr]32,[IntPtr]1)
+      [void][ClionObservation]::PostMessage($handle,0x102,[IntPtr]32,[IntPtr]1)
+      [void][ClionObservation]::PostMessage($handle,0x101,[IntPtr]32,[IntPtr]0xC0000001)
+      if(!$child.WaitForExit(5000)){[void][ClionObservation]::PostMessage($handle,0x10,[IntPtr]::Zero,[IntPtr]::Zero)}
+      if(!$child.WaitForExit(5000) -or $child.ExitCode -ne 0){throw 'Owned EGE window did not exit normally'}
+      "PASS actual CLion wizard, automatic native CMake linking, IDE build/run, owned EGE HWND and normal exit" | Add-Content "$out/first-run.txt"
+    } else { "BLOCKED or unproven wizard result: $result" | Add-Content "$out/first-run.txt" }
+  }
+
   Get-Content "$out/first-run.txt"
   if(!(Test-Path "$out/first-run-latest.png")){throw 'No visible IDE window observed'}
+  if(!(Select-String -LiteralPath "$out/first-run.txt" -SimpleMatch 'PASS actual CLion wizard')){throw 'Actual Wizard acceptance not established; inspect evidence without bypassing consent'}
 } finally {
   if($p -and !$p.HasExited){[void]$p.CloseMainWindow();if(!$p.WaitForExit(5000)){$p.Kill();[void]$p.WaitForExit(5000)}}
   # IDE profile belongs only to the QA runner. Export bounded sanitized startup markers,

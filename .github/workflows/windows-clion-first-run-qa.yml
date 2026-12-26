@@ -1,9 +1,10 @@
-name: Native Windows CLion isolated first-run QA
+name: Native Windows CLion exact wizard QA
 on:
   push:
     branches: [qa/windows-clion-first-run]
 permissions:
   contents: read
+  actions: read
 jobs:
   first-run:
     runs-on: windows-latest
@@ -12,12 +13,26 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Observe official CLion GUI without authenticating or accepting prompts
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: x-ege/ege-clion-plugin
+          run-id: 51988789138
+          name: plugin-artifact
+          path: candidate-artifact
+      - name: Observe official CLion first-run and exact real wizard, stop at consent
         shell: pwsh
-        run: ./qa/clion-first-run.ps1
+        run: |
+          $zip=@(Get-ChildItem candidate-artifact -Filter '*.zip' -Recurse -File)
+          if($zip.Count -ne 1){throw 'Expected one exact candidate plugin ZIP'}
+          ./qa/clion-first-run.ps1 -PluginZip $zip[0].FullName -PluginSha 'df51012bc0db555f20d26b21959f2a1fe27ceb857f59bdd72ac497e70d62f6a9'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: clion-native-windows-first-run-263
+          name: clion-native-windows-wizard-502960a
           path: qa-evidence/
           retention-days: 7
