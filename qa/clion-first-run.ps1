@@ -35,7 +35,7 @@ $info=Get-Content (Join-Path $ideHome 'product-info.json') -Raw|ConvertFrom-Json
 if($info.buildNumber -ne '263.9005.122'){throw 'Unexpected IDE build'}
 "IDE=$($info.version) build=$($info.buildNumber)" | Add-Content "$out/first-run.txt"
 # Isolated profile. No credentials, license import, EULA/consent settings, telemetry
-# suppression overrides, or consent clicks. Ordinary project UI only after Welcome.
+# suppression overrides. Java accepts only owner-approved exact v2.0 agreement and declines optional telemetry; no license or account actions.
 $sandboxProfile=Join-Path $root 'profile'
 New-Item -ItemType Directory $sandboxProfile -Force | Out-Null
 $propertyFile=Join-Path $sandboxProfile 'idea.properties'
@@ -98,7 +98,7 @@ try {
       $graphics.Dispose()
       $bitmap.Save("$out/first-run-latest.png",[Drawing.Imaging.ImageFormat]::Png)
       $bitmap.Dispose()
-      if($state -match 'Licenses|License Activation|User Agreement|Privacy Policy|JetBrains Account|Data Sharing|Activate|Trial'){
+      if($state -match 'Licenses|License Activation|Privacy Policy|JetBrains Account|Activate|Trial'){
         "Explicit first-run boundary observed: $state" | Add-Content "$out/first-run.txt"
         break
       }
@@ -122,7 +122,7 @@ try {
     Start-Sleep -Seconds 3
     $p.Refresh()
   }
-  "Observation complete. No prompts accepted and no account or trial activated manually."|Add-Content "$out/first-run.txt"
+  "Observation complete. Only owner-approved exact agreement may be accepted and optional telemetry declined. No account or trial activated manually."|Add-Content "$out/first-run.txt"
   if(Test-Path "$out/ui-result.txt"){
     $result=(Get-Content "$out/ui-result.txt" -Raw).Trim()
     if($result -eq 'BUILD_RUN_REQUESTED' -and $child -and $childWindow -and (Test-Path "$out/native-ege-window.png")){

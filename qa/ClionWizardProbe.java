@@ -16,10 +16,11 @@ import javax.swing.*;
 import javax.swing.text.JTextComponent;
 
 /** Disposable-runner testing only: observe Swing UI, then use real mouse/key input.
- * No product API calls, hidden license flags, account manipulation or consent clicks. */
+ * No product API calls, hidden license flags or account manipulation. Only explicitly approved v2.0 agreement and negative telemetry selection. */
 public class ClionWizardProbe {
     static Path out, project;
     static Robot robot;
+    static boolean agreementAccepted=false, telemetryDeclined=false;
     static final Pattern boundary=Pattern.compile("(?i)license activation|licen[cs]es|user agreement|privacy policy|jetbrains account|data sharing|start.*trial|activate.*license");
     public static void premain(String ignored, Instrumentation inst) {
         Thread t=new Thread(ClionWizardProbe::drive,"disposable-wizard-qa");
@@ -56,7 +57,45 @@ public class ClionWizardProbe {
         if(w instanceof Dialog d)return Objects.toString(d.getTitle(),"");
         return "";
     }
+    static void firstRunAuthorized()throws Exception{
+        // Only the exact previously observed agreement, with explicit owner consent.
+        // No license/trial/account actions, no other agreements.
+        Object[] action=edt(()->{
+            for(Window w:Window.getWindows())if(w.isShowing()&&w instanceof Dialog){
+                java.util.List<Component> a=new ArrayList<>();walk(w,a);
+                if(title(w).equals("CLion User Agreement")&&!agreementAccepted){
+                    boolean version=false; JCheckBox cb=null; JButton next=null;
+                    for(Component c:a){
+                        if(c instanceof JTextComponent t && t.getText().contains("JETBRAINS USER AGREEMENT")&&t.getText().contains("Version 2.0, effective as of April 10, 2025"))version=true;
+                        if(c instanceof JCheckBox b && Objects.toString(b.getText(),"").contains("I confirm that I have read and accept the terms of this User Agreement"))cb=b;
+                        if(c instanceof JButton b && Objects.toString(b.getText(),"").equals("Continue"))next=b;
+                    }
+                    if(version&&cb!=null&&next!=null)return new Object[]{"agreement",center(cb),center(next),cb.isSelected()};
+                }
+                if(title(w).equalsIgnoreCase("Data Sharing")&&!telemetryDeclined){
+                    for(Component c:a)if(c instanceof AbstractButton b&&b.isEnabled()&&Objects.toString(b.getText(),"").matches("(?i)Don.t Send|Do Not Send|No Thanks"))return new Object[]{"telemetry",center(c)};
+                }
+            }
+            return null;
+        });
+        if(action==null)return;
+        if(action[0].equals("agreement")){
+            snap("approved-agreement-before");
+            if(!(Boolean)action[3])rawClick((Point)action[1]);
+            rawClick((Point)action[2]);agreementAccepted=true;
+            write("Explicitly owner-approved standard CLion User Agreement v2.0 (April 10, 2025) clicked via visible controls only.");
+        }else{
+            snap("declined-telemetry-before");
+            rawClick((Point)action[1]);telemetryDeclined=true;write("Optional telemetry declined using visible negative button.");
+        }
+        Thread.sleep(2500);
+    }
+    static void rawClick(Point p)throws Exception{
+        if(p==null)throw new IllegalStateException("Missing visible UI location");
+        robot.mouseMove(p.x,p.y); robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);Thread.sleep(450);
+    }
     static void guard()throws Exception{
+        firstRunAuthorized();
         String b=edt(()->{
             StringBuilder r=new StringBuilder();
             for(Window w:Window.getWindows())if(w.isShowing()&&boundary.matcher(title(w)).find())r.append(title(w)).append(';');

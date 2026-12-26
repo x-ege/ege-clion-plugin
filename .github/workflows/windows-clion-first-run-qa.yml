@@ -24,7 +24,7 @@ jobs:
           run-id: 51988789138
           name: plugin-artifact
           path: candidate-artifact
-      - name: Observe official CLion first-run and exact real wizard, stop at consent
+      - name: Observe approved agreement and exact real wizard; stop at license or account gate
         shell: pwsh
         run: |
           $zip=@(Get-ChildItem candidate-artifact -Filter '*.zip' -Recurse -File)
