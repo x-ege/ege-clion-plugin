@@ -16,7 +16,7 @@ object ResourceCopyHelper {
     fun generateProject(targetDir: File, demoFileName: String? = null, indicator: ProgressIndicator? = null, prebuilt: Boolean = false) {
         EgeBuildMode.usesSource()
         EgeResourceCopier { path -> javaClass.getResourceAsStream("/assets/$path") }
-            .generate(targetDir, demoFileName, prebuilt = prebuilt) { name ->
+            .generate(targetDir, demoFileName, prebuilt = prebuilt, beforeInstall = { indicator?.checkCanceled() }) { name ->
                 indicator?.checkCanceled()
                 indicator?.text2 = name
             }

@@ -79,7 +79,11 @@ def import_checkout(checkout):
     for repo, commit in [(source, EGE_COMMIT), (ccap, CCAP_COMMIT)]:
         assert git(repo, 'rev-parse', 'HEAD') == commit, f'Wrong revision: {repo}'
         assert not git(repo, 'status', '--porcelain', '--untracked-files=no', '--ignore-submodules=untracked'), f'Tracked checkout files must be clean: {repo}'
-    sources = tracked_blobs(source, EGE_COMMIT, ['src', 'include', 'cmake', 'CMakeLists.txt', 'LICENSE'])
+    sources = tracked_blobs(source, EGE_COMMIT, ['src', 'include', 'cmake', 'CMakeLists.txt', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses'])
+    for name in ['THIRD_PARTY_NOTICES.md', 'licenses/AGPL-3.0.txt', 'licenses/ccap-MIT.txt',
+                 'licenses/stb-MIT-or-public-domain.txt', 'licenses/sdefl-sinfl-MIT-or-public-domain.txt']:
+        if name not in sources:
+            raise ValueError(f'Missing tracked source notice: {name}')
     camera = tracked_blobs(ccap, CCAP_COMMIT, ['src', 'include', 'CMakeLists.txt', 'LICENSE'])
     demo_names = [p.name for p in (ASSETS / 'ege_demos').glob('*.cpp')]
     helpers = ['camera_demo_screen.h', 'macos-camera-info.plist']

@@ -33,7 +33,11 @@ class SourcePackagingTest(unittest.TestCase):
         for repo, entries in [
             (source, {'src/base.cpp': '// EGE tracked\n', 'include/ege.h': '// header\n',
                       'cmake/support.cmake': '# tracked\n', 'CMakeLists.txt': '# EGE CMake\n',
-                      'LICENSE': 'EGE license\n', 'demo/example.cpp': '// tracked demo\n',
+                       'LICENSE': 'EGE license\n', 'THIRD_PARTY_NOTICES.md': 'tracked notices\n',
+                      'licenses/AGPL-3.0.txt': 'AGPL text\n', 'licenses/ccap-MIT.txt': 'ccap text\n',
+                      'licenses/stb-MIT-or-public-domain.txt': 'stb text\n',
+                      'licenses/sdefl-sinfl-MIT-or-public-domain.txt': 'sdefl text\n',
+                      'demo/example.cpp': '// tracked demo\n',
                       'demo/camera_demo_screen.h': '// tracked helper\n', 'demo/macos-camera-info.plist': '<plist/>\n'}),
             (camera, {'src/ccap_core.cpp': '// ccap tracked\n', 'include/ccap.h': '// camera header\n',
                       'CMakeLists.txt': '# camera CMake\n', 'LICENSE': 'ccap license\n'}),
@@ -74,6 +78,8 @@ class SourcePackagingTest(unittest.TestCase):
             self.import_fixture(source, camera, assets)
             first = {p.relative_to(assets).as_posix(): p.read_bytes() for p in assets.rglob('*') if p.is_file()}
             self.assertEqual((assets / 'ege_src/src/base.cpp').read_text(), '// EGE tracked\n')
+            self.assertEqual((assets / 'ege_src/THIRD_PARTY_NOTICES.md').read_text(), 'tracked notices\n')
+            self.assertEqual((assets / 'ege_src/licenses/AGPL-3.0.txt').read_text(), 'AGPL text\n')
             self.assertEqual((assets / 'ege_src/3rdparty/ccap/src/ccap_core.cpp').read_text(), '// ccap tracked\n')
             self.assertEqual((assets / 'ege_demos/example.cpp').read_text(), '// tracked demo\n')
             self.assertFalse(any('foo.o' in name or 'untracked' in name or '/build/' in name for name in first))

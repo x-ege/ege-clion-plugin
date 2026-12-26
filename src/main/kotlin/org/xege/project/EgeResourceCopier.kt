@@ -5,13 +5,19 @@ import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.NoSuchFileException
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.ConcurrentHashMap
 import java.security.MessageDigest
 
 /** Stream-only access works identically from a plugin JAR and an unpacked classpath. */
-class EgeResourceCopier(private val open: (String) -> InputStream?) {
+class EgeResourceCopier internal constructor(
+    private val open: (String) -> InputStream?,
+    private val fileKey: (BasicFileAttributes) -> Any?
+) {
+    constructor(open: (String) -> InputStream?) : this(open, { it.fileKey() })
+
     companion object {
         private val projectLocks = ConcurrentHashMap<String, Any>()
     }
@@ -21,22 +27,36 @@ class EgeResourceCopier(private val open: (String) -> InputStream?) {
         source.walkTopDown().map { file ->
             val attributes = Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
             val path = destination.toPath().resolve(source.toPath().relativize(file.toPath()))
-            OwnedPath(path, attributes.fileKey(), if (attributes.isRegularFile) sha256(file.readBytes()) else null)
+            OwnedPath(path, fileKey(attributes), if (attributes.isRegularFile) sha256(file.readBytes()) else null)
         }.toList()
 
-    private fun rollback(paths: List<OwnedPath>) {
+    private fun rollback(paths: List<OwnedPath>, target: File): Set<String> {
+        val remaining = sortedSetOf<String>()
         for (owned in paths.sortedByDescending { it.path.nameCount }) {
             try {
                 val attributes = Files.readAttributes(owned.path, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
-                // A renamed file keeps its identity. Never remove a user's replacement or edits.
-                if (owned.key == null || attributes.fileKey() != owned.key) continue
-                if (owned.checksum != null &&
-                    (!attributes.isRegularFile || sha256(Files.readAllBytes(owned.path)) != owned.checksum)) continue
+                // A renamed file keeps its identity. Windows JBR returns null for fileKey().
+                // Never fall back to deleting by name or hash alone: a user's replacement can
+                // have identical bytes. Preserve uncertain paths and report their location.
+                if (owned.key == null || fileKey(attributes) != owned.key ||
+                    (owned.checksum != null &&
+                        (!attributes.isRegularFile || sha256(Files.readAllBytes(owned.path)) != owned.checksum))) {
+                    remaining.add(target.toPath().relativize(owned.path).getName(0).toString())
+                    continue
+                }
                 // Directory deletion only succeeds when empty, preserving new user files.
                 Files.deleteIfExists(owned.path)
-            } catch (_: IOException) { /* Preserve anything whose ownership cannot be proved. */ }
+            } catch (_: NoSuchFileException) {
+                // The path no longer exists.
+            } catch (_: IOException) {
+                remaining.add(target.toPath().relativize(owned.path).getName(0).toString())
+            } catch (_: SecurityException) {
+                remaining.add(target.toPath().relativize(owned.path).getName(0).toString())
+            }
         }
+        return remaining
     }
+
     private fun bytes(path: String): ByteArray =
         open(path)?.use { it.readBytes() } ?: throw IOException("Missing EGE resource: $path")
 
@@ -58,7 +78,10 @@ class EgeResourceCopier(private val open: (String) -> InputStream?) {
             "ege_src/cmake/EgeSources.cmake", "ege_src/src/backend/linux/LinuxWindow.cpp",
             "ege_src/src/backend/macos/MacWindow.mm", "ege_src/include/ege/win32_compat.h",
             "ege_src/3rdparty/ccap/src/ccap_core.cpp", "ege_src/3rdparty/ccap/src/ccap_imp_apple.mm",
-            "ege_src/LICENSE", "ege_src/3rdparty/ccap/LICENSE", "ege_src/source.properties",
+            "ege_src/LICENSE", "ege_src/THIRD_PARTY_NOTICES.md",
+            "ege_src/licenses/AGPL-3.0.txt", "ege_src/licenses/ccap-MIT.txt",
+            "ege_src/licenses/stb-MIT-or-public-domain.txt", "ege_src/licenses/sdefl-sinfl-MIT-or-public-domain.txt",
+            "ege_src/3rdparty/ccap/LICENSE", "ege_src/source.properties",
             "cmake_template/CMakeLists_src.txt", "cmake_template/ege-project.cmake",
             "cmake_template/main.cpp", "ege_demos/camera_demo_screen.h",
             "ege_demos/getimage.png", "ege_demos/getimage.jpg")) {
@@ -68,14 +91,14 @@ class EgeResourceCopier(private val open: (String) -> InputStream?) {
     }
 
     fun generate(target: File, demo: String? = null, beforePublish: (() -> Unit)? = null,
-                 prebuilt: Boolean = false, progress: (String) -> Unit = {}) {
+                 prebuilt: Boolean = false, beforeInstall: (() -> Unit)? = null, progress: (String) -> Unit = {}) {
         val canonical = target.canonicalFile
         synchronized(projectLocks.computeIfAbsent(canonical.path) { Any() }) {
-            generateLocked(canonical, demo, beforePublish, prebuilt, progress)
+            generateLocked(canonical, demo, beforePublish, prebuilt, beforeInstall, progress)
         }
     }
 
-    private fun generateLocked(target: File, demo: String?, beforePublish: (() -> Unit)?, prebuilt: Boolean, progress: (String) -> Unit) {
+    private fun generateLocked(target: File, demo: String?, beforePublish: (() -> Unit)?, prebuilt: Boolean, beforeInstall: (() -> Unit)?, progress: (String) -> Unit) {
         val index = manifest()
         val selectedDemo = if (demo == null) "cmake_template/main.cpp" else "ege_demos/$demo"
         require(index.containsKey(selectedDemo) && (demo == null ||
@@ -123,7 +146,13 @@ class EgeResourceCopier(private val open: (String) -> InputStream?) {
                 if (file.name in listOf("main.cpp", ".gitignore", ".vscode") && Files.exists(dest.toPath(), NOFOLLOW_LINKS)) continue
                 require(!Files.exists(dest.toPath(), NOFOLLOW_LINKS)) { "Refusing to overwrite existing project file: $dest" }
             }
-            for (file in stage.listFiles().orEmpty()) {
+            // Stage CMake before the final cancellation check. No cancellable work after
+            // the first destination move: this is the publication commit boundary.
+            val stagedCMake = File(stage, "CMakeLists.txt")
+            val stagedFiles = stage.listFiles().orEmpty()
+            stagedCMake.writeText(content)
+            beforeInstall?.invoke()
+            for (file in stagedFiles) {
                 val dest = File(target, file.name)
                 if (file.name in listOf("main.cpp", ".gitignore", ".vscode") && Files.exists(dest.toPath(), NOFOLLOW_LINKS)) continue
                 val owned = trackTree(file, dest)
@@ -138,11 +167,16 @@ class EgeResourceCopier(private val open: (String) -> InputStream?) {
             } else null
             require(if (originalCMake == null) currentCMake == null else
                 currentCMake != null && originalCMake.contentEquals(currentCMake)) { "CMake changed during generation; preserving user edits" }
-            val stagedCMake = File(stage, "CMakeLists.txt")
-            stagedCMake.writeText(content)
             Files.move(stagedCMake.toPath(), cmake.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
         } catch (error: Exception) {
-            rollback(installed)
+            val remaining = rollback(installed, target)
+            if (remaining.isNotEmpty()) {
+                throw IOException(
+                    "${error.message ?: "EGE generation failed"}. " +
+                        "Some paths could not be safely rolled back in ${target.path}: ${remaining.joinToString(", ")}. " +
+                        "Keep any user changes; inspect and move aside only generated files before retrying, " +
+                        "or create an EGE project in a new empty directory. No uncertain path was deleted.", error)
+            }
             throw error
         } finally {
             stage.deleteRecursively()

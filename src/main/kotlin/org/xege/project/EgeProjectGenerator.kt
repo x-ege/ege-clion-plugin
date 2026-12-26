@@ -496,6 +496,8 @@ class EgeProjectGenerator : CLionProjectGenerator<EgeProjectSettings>() {
         logger.info("Starting EGE project generation at: ${baseDir.path}, pinned native sources")
 
         ProgressManager.getInstance().run(object : Task.Modal(project, XegeBundle.message("generator.task.title"), true) {
+            @Volatile private var publicationCompleted = false
+
             override fun run(indicator: ProgressIndicator) {
                 indicator.isIndeterminate = false
                 indicator.fraction = 0.0
@@ -503,8 +505,8 @@ class EgeProjectGenerator : CLionProjectGenerator<EgeProjectSettings>() {
 
                 try {
                     // 复制 cmake_template 目录中的所有文件到项目目录
-                    copyTemplateFiles(baseDir, settings, indicator)
-                    indicator.checkCanceled()
+                    ResourceCopyHelper.generateProject(File(baseDir.path), settings.demoOption.fileName, indicator, settings.prebuilt)
+                    publicationCompleted = true
 
                     indicator.fraction = 1.0
                     indicator.text = XegeBundle.message("generator.task.complete")
@@ -518,7 +520,15 @@ class EgeProjectGenerator : CLionProjectGenerator<EgeProjectSettings>() {
                 }
             }
 
-            override fun onSuccess() {
+            override fun onSuccess() = linkPublishedProject()
+
+            override fun onCancel() {
+                // Cancellation before publication leaves the target intact. After the
+                // commit boundary, finish linking the already-generated project.
+                if (publicationCompleted) linkPublishedProject()
+            }
+
+            private fun linkPublishedProject() {
                 // Copying files is disk I/O; VFS/PSI updates must not run in
                 // the modal progress context. Wait for a write-safe EDT turn.
                 ApplicationManager.getApplication().invokeLater({
@@ -533,20 +543,4 @@ class EgeProjectGenerator : CLionProjectGenerator<EgeProjectSettings>() {
         })
     }
 
-    /**
-     * 从插件资源中复制模板文件到目标目录
-     */
-    private fun copyTemplateFiles(targetDir: VirtualFile, settings: EgeProjectSettings, indicator: ProgressIndicator) {
-        val targetPath = File(targetDir.path)
-
-        try {
-            ResourceCopyHelper.generateProject(targetPath, settings.demoOption.fileName, indicator, settings.prebuilt)
-
-            indicator.fraction = 1.0
-            indicator.text = XegeBundle.message("generator.task.file.copy.complete")
-        } catch (e: Exception) {
-            logger.error("Failed to copy template files", e)
-            throw e
-        }
-    }
 }
