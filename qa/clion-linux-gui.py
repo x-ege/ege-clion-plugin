@@ -26,7 +26,10 @@ def capture(name):
     rows = [r for r in csv.DictReader(io.StringIO(words), delimiter="\t")
             if r.get("text","").strip() and float(r["conf"]) >= 30]
     text = " ".join(r["text"] for r in rows)
-    windows = run("wmctrl", "-l")
+    try:
+        windows = run("wmctrl", "-l")
+    except subprocess.CalledProcessError:
+        windows = run("xwininfo", "-root", "-tree")
     return rows, text, windows
 
 def phrase(rows, wanted):

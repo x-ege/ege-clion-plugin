@@ -49,6 +49,14 @@ trap cleanup EXIT
 for i in {1..10}; do if xdpyinfo >/dev/null 2>&1; then break; fi; sleep 1; done
 xdpyinfo >/dev/null
 openbox > "$out/openbox.log" 2>&1 & wm=$!
+# WM startup is asynchronous. Do not launch until its EWMH properties exist.
+for i in {1..30}; do
+    if wmctrl -m >/dev/null 2>&1 && wmctrl -l >/dev/null 2>&1; then break; fi
+    kill -0 "$wm"
+    sleep 1
+done
+wmctrl -m >> "$out/first-run.txt"
+wmctrl -l >/dev/null
 "$ide" > "$root/clion-launch.log" 2>&1 & ide_pid=$!
 # OCR is scoped only to disposable desktop screenshots. Unknown/consent/license UI
 # is a hard stop; never click it. Only explicit product actions are targeted later.
