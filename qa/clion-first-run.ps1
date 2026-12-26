@@ -1,0 +1,91 @@
+$ErrorActionPreference='Stop'
+if(!$env:GITHUB_ACTIONS -or !$env:RUNNER_TEMP){throw 'Disposable hosted runner required'}
+$out=Join-Path $pwd 'qa-evidence'
+New-Item -ItemType Directory $out -Force | Out-Null
+$root=Join-Path $env:RUNNER_TEMP 'clion-263'
+New-Item -ItemType Directory $root -Force | Out-Null
+$archive=Join-Path $root 'CLion-2026.3.2.1.win.zip'
+$url='https://download.jetbrains.com/cpp/CLion-2026.3.2.1.win.zip'
+curl.exe --fail --location --silent --show-error --max-time 300 $url -o $archive
+if($LASTEXITCODE -ne 0){throw 'Official ZIP download failed'}
+$hash=(Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
+if($hash -ne 'f0d8f30e864c7a1931140f37033d5cbaacef6978b405ed32da8de127a432acec'){throw 'Official SHA-256 mismatch'}
+"Official ZIP SHA256=$hash" | Set-Content "$out/first-run.txt"
+$install=Join-Path $root 'install'
+7z x -y "-o$install" $archive | Out-Null
+if($LASTEXITCODE -ne 0){throw 'Extraction failed'}
+Remove-Item -LiteralPath $archive
+$exe=(Get-ChildItem -LiteralPath $install -Recurse -File -Filter clion64.exe | Select-Object -First 1).FullName
+if(!$exe){throw 'CLion executable absent'}
+$home=Split-Path -Parent (Split-Path -Parent $exe)
+$info=Get-Content (Join-Path $home 'product-info.json') -Raw|ConvertFrom-Json
+if($info.buildNumber -ne '263.9005.122'){throw 'Unexpected IDE build'}
+"IDE=$($info.version) build=$($info.buildNumber)" | Add-Content "$out/first-run.txt"
+# Isolated profile. No credentials, license import, EULA/consent settings, telemetry
+# suppression overrides, or UI clicks; first-run observation only.
+$profile=Join-Path $root 'profile'
+New-Item -ItemType Directory $profile -Force | Out-Null
+$propertyFile=Join-Path $profile 'idea.properties'
+$config=($profile+'\config').Replace('\','/')
+$system=($profile+'\system').Replace('\','/')
+$plugins=($profile+'\plugins').Replace('\','/')
+$logs=($profile+'\logs').Replace('\','/')
+@("idea.config.path=$config","idea.system.path=$system","idea.plugins.path=$plugins","idea.log.path=$logs") | Set-Content -Encoding ascii $propertyFile
+$env:CLION_PROPERTIES=$propertyFile
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices; using System.Collections.Generic; using System.Text;
+public static class ClionObservation {
+ public delegate bool Callback(IntPtr h,IntPtr p);
+ [DllImport("user32.dll")] static extern bool EnumWindows(Callback fn,IntPtr p);
+ [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+ [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h,StringBuilder b,int n);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder b,int n);
+ public static string[] Find(uint pid) {
+  var r=new List<string>();EnumWindows((h,p)=>{uint actual;GetWindowThreadProcessId(h,out actual);if(actual!=pid||!IsWindowVisible(h))return true;var t=new StringBuilder(1024);var c=new StringBuilder(256);GetWindowText(h,t,t.Capacity);GetClassName(h,c,c.Capacity);r.Add(h.ToInt64()+" "+c+" "+t);return true;},IntPtr.Zero);return r.ToArray();
+ }
+}
+'@
+$p=$null
+try {
+  $p=Start-Process -FilePath $exe -PassThru
+  $deadline=[DateTime]::UtcNow.AddSeconds(100)
+  $last=''
+  while([DateTime]::UtcNow -lt $deadline -and !$p.HasExited){
+    $w=@([ClionObservation]::Find($p.Id))
+    $state=$w -join '; '
+    if($state -ne $last){
+      "$(Get-Date -Format o) visible IDE windows: $state" | Add-Content "$out/first-run.txt"
+      $last=$state
+    }
+    if($w.Count -gt 0){
+      # This is a clean hosted desktop, not a user computer. Capture only
+      # after a visible CLion-owned window exists; no account data is loaded.
+      $bounds=[Windows.Forms.Screen]::PrimaryScreen.Bounds
+      $bitmap=[Drawing.Bitmap]::new($bounds.Width,$bounds.Height)
+      $graphics=[Drawing.Graphics]::FromImage($bitmap)
+      $graphics.CopyFromScreen($bounds.Location,[Drawing.Point]::Empty,$bounds.Size)
+      $graphics.Dispose()
+      $bitmap.Save("$out/first-run-latest.png",[Drawing.Imaging.ImageFormat]::Png)
+      $bitmap.Dispose()
+      if($state -match 'Welcome to CLion|Licenses|License Activation|User Agreement|Privacy Policy|JetBrains Account|Data Sharing|Activate|Trial'){
+        "Explicit first-run boundary observed: $state" | Add-Content "$out/first-run.txt"
+        break
+      }
+    }
+    Start-Sleep -Seconds 3
+    $p.Refresh()
+  }
+  "Observation complete. No prompts accepted and no account or trial activated manually."|Add-Content "$out/first-run.txt"
+  Get-Content "$out/first-run.txt"
+  if(!(Test-Path "$out/first-run-latest.png")){throw 'No visible IDE window observed'}
+} finally {
+  if($p -and !$p.HasExited){[void]$p.CloseMainWindow();if(!$p.WaitForExit(5000)){$p.Kill();[void]$p.WaitForExit(5000)}}
+  # IDE profile belongs only to the QA runner. Export bounded sanitized startup markers,
+  # not full logs/config or license information.
+  if(Test-Path "$logs/idea.log"){
+    Select-String -LiteralPath "$logs/idea.log" -Pattern 'IDE STARTED|Splash|Welcome Frame|Startup|PluginManager|Exception' | Select-Object -Last 30 | ForEach-Object {$_.Line} | Where-Object {$_ -notmatch '(?i)token|password|license|activation|account|secret'} | Set-Content "$out/startup-markers.txt"
+  }
+}

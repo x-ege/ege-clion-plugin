@@ -1,0 +1,23 @@
+name: Native Windows CLion isolated first-run QA
+on:
+  push:
+    branches: [qa/windows-clion-first-run]
+permissions:
+  contents: read
+jobs:
+  first-run:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Observe official CLion GUI without authenticating or accepting prompts
+        shell: pwsh
+        run: ./qa/clion-first-run.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clion-native-windows-first-run-263
+          path: qa-evidence/
+          retention-days: 7
