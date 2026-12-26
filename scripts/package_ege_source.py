@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 from source_assets import check_required_resources, required_resources, validate_asset, validate_path
 
-EGE_COMMIT = '380a99f21b0826e8873639934538a39a90002f73'
+EGE_COMMIT = 'a65315017ea7b5794a4634aef0583992356042e7'
 CCAP_COMMIT = 'd1876005be7e7cc0c370fadd05dbac6c658c4a17'
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / 'assets'

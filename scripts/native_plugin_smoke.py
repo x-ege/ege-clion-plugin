@@ -97,7 +97,7 @@ def main():
     app.mkdir()
     (app / 'window_smoke.cpp').write_bytes((REPO / 'tests/native/window_smoke.cpp').read_bytes())
     (app / 'random_contract.cpp').write_bytes((REPO / 'tests/native/random_contract.cpp').read_bytes())
-    extra_contracts = ['wide_format', 'stroke_tile', 'fill_index']
+    extra_contracts = ['wide_format', 'stroke_tile', 'fill_index', 'ellipse']
     for contract in extra_contracts:
         name = f'{contract}_contract_test.cpp'
         (app / name).write_bytes((REPO / 'tests/native' / name).read_bytes())
@@ -105,6 +105,7 @@ def main():
 add_executable(native-window-smoke window_smoke.cpp)
 add_executable(random-contract random_contract.cpp)
 add_executable(wide-format-contract wide_format_contract_test.cpp)
+add_executable(ellipse-contract ellipse_contract_test.cpp)
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(stroke-tile-contract stroke_tile_contract_test.cpp)
     add_executable(fill-index-contract fill_index_contract_test.cpp)
@@ -159,7 +160,7 @@ add_custom_target(existing-app_ege_assets)
     sdk_entry = sdk_project / 'CMakeLists.txt'
     sdk_entry.write_text(sdk_entry.read_text().replace(include, 'add_subdirectory("app with spaces")\n' + include), encoding='utf-8')
     results = []
-    targets = ['ege-demo', 'native-window-smoke', 'random-contract', 'wide-format-contract']
+    targets = ['ege-demo', 'native-window-smoke', 'random-contract', 'wide-format-contract', 'ellipse-contract']
     if system != 'Windows':
         targets += ['stroke-tile-contract', 'fill-index-contract']
     for project, names in [(fresh, targets), (converted, ['existing-app']), (sdk_project, targets)]:
