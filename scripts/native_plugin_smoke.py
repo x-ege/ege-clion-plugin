@@ -153,9 +153,9 @@ add_custom_target(existing-app_ege_assets)
         if args.windows_mingw:
             compiler = args.windows_mingw.resolve()
             configure += ['-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release',
-                          f'-DCMAKE_C_COMPILER={compiler / "gcc.exe"}',
-                          f'-DCMAKE_CXX_COMPILER={compiler / "g++.exe"}',
-                          f'-DCMAKE_RC_COMPILER={compiler / "windres.exe"}',
+                          f'-DCMAKE_C_COMPILER={(compiler / "gcc.exe").as_posix()}',
+                          f'-DCMAKE_CXX_COMPILER={(compiler / "g++.exe").as_posix()}',
+                          f'-DCMAKE_RC_COMPILER={(compiler / "windres.exe").as_posix()}',
                           '-DEGE_MINGW_VARIANT=clion']
         elif system == 'Windows':
             configure += ['-G', 'Visual Studio 17 2022', '-A', 'x64']
