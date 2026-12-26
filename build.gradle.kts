@@ -17,6 +17,7 @@ dependencies {
 intellij {
     version.set("2023.3")
     type.set("CL") // CLion
+    downloadSources.set(false)
     plugins.set(listOf("com.intellij.clion"))
     // 1.x 插件默认会自动补上与开发 SDK 相同分支的 until-build。
     // 关闭自动补丁，使用 plugin.xml 中仅含 since-build 的开放式兼容范围。
@@ -103,7 +104,7 @@ tasks.register("checkClionVersion") {
     }
 }
 
-// Fail before compiling if resources are stale, incomplete, or contain precompiled binaries.
+// Fail before compiling if resources are stale, incomplete, or contain unpinned precompiled binaries.
 val verifyBundledAssets by tasks.registering(Exec::class) {
     commandLine("python3", "scripts/package_ege_source.py", "--check")
 }
