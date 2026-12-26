@@ -1,6 +1,8 @@
 package org.xege.project
 
 import com.intellij.facet.ui.ValidationResult
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.module.Module
 import com.intellij.openapi.progress.ProgressIndicator
@@ -11,6 +13,7 @@ import com.intellij.openapi.ui.ValidationInfo
 import com.intellij.openapi.util.IconLoader
 import com.intellij.openapi.vfs.VirtualFile
 import com.jetbrains.cidr.cpp.cmake.projectWizard.generators.CLionProjectGenerator
+import com.jetbrains.cidr.cpp.cmake.workspace.CMakeWorkspace
 import com.intellij.platform.ProjectGeneratorPeer
 import org.xege.XegeBundle
 import java.awt.BorderLayout
@@ -489,6 +492,7 @@ class EgeProjectGenerator : CLionProjectGenerator<EgeProjectSettings>() {
         settings: EgeProjectSettings,
         module: Module
     ) {
+        super.generateProject(project, baseDir, settings, module)
         logger.info("Starting EGE project generation at: ${baseDir.path}, pinned native sources")
 
         ProgressManager.getInstance().run(object : Task.Modal(project, XegeBundle.message("generator.task.title"), true) {
@@ -500,6 +504,7 @@ class EgeProjectGenerator : CLionProjectGenerator<EgeProjectSettings>() {
                 try {
                     // 复制 cmake_template 目录中的所有文件到项目目录
                     copyTemplateFiles(baseDir, settings, indicator)
+                    indicator.checkCanceled()
 
                     indicator.fraction = 1.0
                     indicator.text = XegeBundle.message("generator.task.complete")
@@ -511,6 +516,19 @@ class EgeProjectGenerator : CLionProjectGenerator<EgeProjectSettings>() {
                     logger.error("Failed to generate EGE project", e)
                     throw RuntimeException(XegeBundle.message("generator.error.failed", e.message ?: "Unknown error"), e)
                 }
+            }
+
+            override fun onSuccess() {
+                // Copying files is disk I/O; VFS/PSI updates must not run in
+                // the modal progress context. Wait for a write-safe EDT turn.
+                ApplicationManager.getApplication().invokeLater({
+                    if (!project.isDisposed && baseDir.isValid) {
+                        baseDir.refresh(false, true)
+                        // Match the built-in CMake wizard: link the directory
+                        // explicitly so CLion loads targets and run configurations.
+                        CMakeWorkspace.getInstance(project).linkCMakeProject(File(baseDir.path))
+                    }
+                }, ModalityState.nonModal(), project.disposed)
             }
         })
     }
@@ -526,9 +544,6 @@ class EgeProjectGenerator : CLionProjectGenerator<EgeProjectSettings>() {
 
             indicator.fraction = 1.0
             indicator.text = XegeBundle.message("generator.task.file.copy.complete")
-
-            // 刷新虚拟文件系统
-            targetDir.refresh(false, true)
         } catch (e: Exception) {
             logger.error("Failed to copy template files", e)
             throw e
