@@ -35,7 +35,13 @@ python3 scripts/package_ege_source.py --check
 ./gradlew test buildPlugin
 ```
 
-预编译 SDK 固定于 x-ege/xege-sdk 04810d4ddc1db7cc6669cb8fc53be2b08408cf67，macOS universal、Linux x86_64、Windows MSVC x86/x64 与 MinGW x64。Windows 预编译模式默认 CLion GCC 13.1.0（POSIX/MSVCRT/SEH），其他已验证 MinGW 工具链显式设置 `-DEGE_MINGW_VARIANT=mingw64|codeblocks|redpanda`（单选匹配值）；SDK 会严格核对版本、CRT、线程和异常模型，不匹配请使用默认源码模式。其他架构使用源码模式。打包会检查资源 SHA256，且仅允许 SDK 固定清单中的预编译库。
+预编译 SDK 固定于 x-ege/xege-sdk 04810d4ddc1db7cc6669cb8fc53be2b08408cf67，macOS universal、Linux x86_64、Windows MSVC x86/x64 与 MinGW x64。Windows 预编译模式默认 CLion GCC 13.1.0（POSIX/MSVCRT/SEH），其他已验证 MinGW 工具链显式设置 `-DEGE_MINGW_VARIANT=mingw64|codeblocks|redpanda`（单选匹配值）；SDK 会严格核对版本、CRT、线程和异常模型，不匹配请使用默认源码模式。其他架构使用源码模式。
+
+注意：CI 验证的是精确匹配的 WinLibs GCC 13.1.0 工具链，不代表所有新版 CLion 自带的 MinGW 都可直接使用预编译库。如果 IDE 中的实际工具链不匹配 SDK 声明，保持默认源码模式或显式配置匹配的工具链；不要通过跳过 ABI 检查来强行链接。
+
+打包会检查资源 SHA256，且仅允许 SDK 固定清单中的预编译库。源码及预编译模式均携带上游许可证和第三方声明。
+
+生成过程中可在发布文件前取消。若文件发布失败，插件只自动删除可证明由本次生成创建且未修改的文件；在无法取得文件身份（例如 Windows JBR）时，会保留不确定的路径并提示恢复步骤，避免误删用户文件。
 
 维护者构建时，Gradle IntelliJ Plugin 1.x 默认在非 CI 环境下载 IntelliJ Platform 源码，
 用于源码导航。若不需要，可在 `intellij` 配置中设置 `downloadSources.set(false)`；
