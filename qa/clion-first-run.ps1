@@ -57,7 +57,8 @@ $vmoptions=Join-Path $sandboxProfile 'clion.vmoptions'
 $default=Join-Path (Split-Path -Parent $exe) 'clion64.exe.vmoptions'
 if(!(Test-Path $default)){throw 'CLion default VM options absent'}
 Copy-Item -LiteralPath $default -Destination $vmoptions
-$project=Join-Path $root ('xege GUI '+[char]0x6D4B+[char]0x8BD5+' source')
+$project=Join-Path $root 'projects'
+New-Item -ItemType Directory $project -Force | Out-Null
 @("-javaagent:$agent","-Dxege.qa.out=$out","-Dxege.qa.project=$project") | Add-Content -Encoding utf8 $vmoptions
 $env:CLION_VM_OPTIONS=$vmoptions
 
@@ -81,9 +82,13 @@ public static class ClionObservation {
 $p=$null
 try {
   $p=Start-Process -FilePath $exe -PassThru
-  $deadline=[DateTime]::UtcNow.AddSeconds(340)
-  $child=$null; $childWindow=$null
+  $deadline=[DateTime]::UtcNow.AddSeconds(990)
   $last=''
+  $completed=@{}
+  $modePaths=@{}
+  foreach($mode in @('prebuilt','source')){
+    $modePaths[$mode]=Join-Path $project ('xege GUI '+[char]0x6D4B+[char]0x8BD5+' '+$mode)
+  }
   while([DateTime]::UtcNow -lt $deadline -and !$p.HasExited){
     $w=@([ClionObservation]::Find($p.Id))
     $state=$w -join '; '
@@ -92,56 +97,51 @@ try {
       $last=$state
     }
     if($w.Count -gt 0){
-      # This is a clean hosted desktop, not a user computer. Capture only
-      # after a visible CLion-owned window exists; no account data is loaded.
       $bounds=[Windows.Forms.Screen]::PrimaryScreen.Bounds
-      $bitmap=[Drawing.Bitmap]::new($bounds.Width,$bounds.Height)
-      $graphics=[Drawing.Graphics]::FromImage($bitmap)
-      $graphics.CopyFromScreen($bounds.Location,[Drawing.Point]::Empty,$bounds.Size)
-      $graphics.Dispose()
-      $bitmap.Save("$out/first-run-latest.png",[Drawing.Imaging.ImageFormat]::Png)
-      $bitmap.Dispose()
       if($state -match 'Licenses|License Activation|Privacy Policy|JetBrains Account|Activate|Trial'){
         "Explicit first-run boundary observed: $state" | Add-Content "$out/first-run.txt"
         break
       }
     }
-    # Verify the actual generated native process belongs to this disposable
-    # project's directory, not any unrelated desktop process.
-    $native=Get-Process -Name 'ege-demo' -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($project,[StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
-    if($native){
+    foreach($mode in @('prebuilt','source')){
+      if($completed.ContainsKey($mode)){continue}
+      $modeOut=Join-Path $out $mode
+      $resultPath=Join-Path $modeOut 'ui-result.txt'
+      if(!(Test-Path -LiteralPath $resultPath)){continue}
+      $result=(Get-Content -LiteralPath $resultPath -Raw).Trim()
+      if($result -ne 'BUILD_RUN_REQUESTED'){continue}
+      # Only accept the actual visible GUI process located in this mode's
+      # disposable project directory. No synthetic process injection.
+      $prefix=$modePaths[$mode]+[IO.Path]::DirectorySeparatorChar
+      $native=Get-Process -Name 'ege-demo' -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
+      if(!$native){continue}
       $owned=@([ClionObservation]::Find($native.Id)) | Where-Object {$_ -match 'Easy Graphics Engine'}
-      if($owned){
-        $child=$native
-        $childWindow=$owned[0]
-        $bounds=[Windows.Forms.Screen]::PrimaryScreen.Bounds
-        $bitmap=[Drawing.Bitmap]::new($bounds.Width,$bounds.Height)
-        $graphics=[Drawing.Graphics]::FromImage($bitmap)
-        $graphics.CopyFromScreen($bounds.Location,[Drawing.Point]::Empty,$bounds.Size)
-        $graphics.Dispose();$bitmap.Save("$out/native-ege-window.png",[Drawing.Imaging.ImageFormat]::Png);$bitmap.Dispose()
-      }
-    }
-    if(Test-Path "$out/ui-result.txt"){break}
-    Start-Sleep -Seconds 3
-    $p.Refresh()
-  }
-  "Observation complete. Only owner-approved exact agreement may be accepted and optional telemetry declined. No account or trial activated manually."|Add-Content "$out/first-run.txt"
-  if(Test-Path "$out/ui-result.txt"){
-    $result=(Get-Content "$out/ui-result.txt" -Raw).Trim()
-    if($result -eq 'BUILD_RUN_REQUESTED' -and $child -and $childWindow -and (Test-Path "$out/native-ege-window.png")){
-      $handle=[IntPtr]([long](($childWindow -split ' ')[0]))
+      if(!$owned){continue}
+      $bounds=[Windows.Forms.Screen]::PrimaryScreen.Bounds
+      $bitmap=[Drawing.Bitmap]::new($bounds.Width,$bounds.Height)
+      $graphics=[Drawing.Graphics]::FromImage($bitmap)
+      $graphics.CopyFromScreen($bounds.Location,[Drawing.Point]::Empty,$bounds.Size)
+      $graphics.Dispose()
+      $bitmap.Save((Join-Path $modeOut 'native-ege-window.png'),[Drawing.Imaging.ImageFormat]::Png)
+      $bitmap.Dispose()
+      $handle=[IntPtr]([long](($owned[0] -split ' ')[0]))
       [void][ClionObservation]::PostMessage($handle,0x100,[IntPtr]32,[IntPtr]1)
       [void][ClionObservation]::PostMessage($handle,0x102,[IntPtr]32,[IntPtr]1)
       [void][ClionObservation]::PostMessage($handle,0x101,[IntPtr]32,[IntPtr]0xC0000001)
-      if(!$child.WaitForExit(5000)){[void][ClionObservation]::PostMessage($handle,0x10,[IntPtr]::Zero,[IntPtr]::Zero)}
-      if(!$child.WaitForExit(5000) -or $child.ExitCode -ne 0){throw 'Owned EGE window did not exit normally'}
-      "PASS actual CLion wizard, automatic native CMake linking, IDE build/run, owned EGE HWND and normal exit" | Add-Content "$out/first-run.txt"
-    } else { "BLOCKED or unproven wizard result: $result" | Add-Content "$out/first-run.txt" }
+      if(!$native.WaitForExit(5000)){[void][ClionObservation]::PostMessage($handle,0x10,[IntPtr]::Zero,[IntPtr]::Zero)}
+      if(!$native.WaitForExit(5000) -or $native.ExitCode -ne 0){throw "Owned EGE window did not exit normally: $mode"}
+      "PASS $mode actual CLion wizard, automatic native MSVC CMake linking, IDE build/run, owned EGE HWND and normal exit" | Add-Content "$out/first-run.txt"
+      $completed[$mode]=$true
+      'native exit code 0' | Set-Content -LiteralPath (Join-Path $modeOut 'native-closed.ok')
+    }
+    if(Test-Path "$out/overall-result.txt"){break}
+    Start-Sleep -Seconds 2
+    $p.Refresh()
   }
-
   Get-Content "$out/first-run.txt"
-  if(!(Test-Path "$out/first-run-latest.png")){throw 'No visible IDE window observed'}
-  if(!(Select-String -LiteralPath "$out/first-run.txt" -SimpleMatch 'PASS actual CLion wizard')){throw 'Actual Wizard acceptance not established; inspect evidence without bypassing consent'}
+  if($completed.Count -ne 2 -or !(Test-Path "$out/overall-result.txt") -or (Get-Content "$out/overall-result.txt" -Raw).Trim() -ne 'BOTH_MODES_COMPLETE'){
+    throw 'Both actual wizard modes not established; inspect evidence without bypassing consent or license'
+  }
 } finally {
   if($p -and !$p.HasExited){[void]$p.CloseMainWindow();if(!$p.WaitForExit(5000)){$p.Kill();[void]$p.WaitForExit(5000)}}
   # IDE profile belongs only to the QA runner. Export bounded sanitized startup markers,

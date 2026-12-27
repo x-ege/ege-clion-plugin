@@ -8,7 +8,7 @@ permissions:
 jobs:
   first-run:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,7 +21,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           repository: x-ege/ege-clion-plugin
-          run-id: 51988789138
+          run-id: 52024355674
           name: plugin-artifact
           path: candidate-artifact
       - name: Observe approved agreement and exact real wizard; stop at license or account gate
@@ -29,10 +29,10 @@ jobs:
         run: |
           $zip=@(Get-ChildItem candidate-artifact -Filter '*.zip' -Recurse -File)
           if($zip.Count -ne 1){throw 'Expected one exact candidate plugin ZIP'}
-          ./qa/clion-first-run.ps1 -PluginZip $zip[0].FullName -PluginSha 'df51012bc0db555f20d26b21959f2a1fe27ceb857f59bdd72ac497e70d62f6a9'
+          ./qa/clion-first-run.ps1 -PluginZip $zip[0].FullName -PluginSha 'ab24de76c148708accbc56382c172b3e9d7e93330a67406a5578a80a374772e6'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: clion-native-windows-wizard-502960a
+          name: clion-native-windows-wizard-1175589
           path: qa-evidence/
           retention-days: 7

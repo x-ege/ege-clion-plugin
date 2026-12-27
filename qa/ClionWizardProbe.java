@@ -229,53 +229,166 @@ public class ClionWizardProbe {
         do{guard();Point p=find.call();if(p!=null)return p;Thread.sleep(1000);}while(System.nanoTime()<deadline);
         return null;
     }
+    static Point listRow(String wanted, String dialogTitle)throws Exception{
+        return edt(()->{
+            for(Window w:Window.getWindows())if(w.isShowing()&&(dialogTitle==null||title(w).equals(dialogTitle))){
+                java.util.List<Component> a=new ArrayList<>();walk(w,a);
+                for(Component c:a)if(c instanceof JList<?> l)for(int i=0;i<l.getModel().getSize();i++){
+                    String label=Objects.toString(l.getModel().getElementAt(i)).trim();
+                    if(!label.equalsIgnoreCase(wanted))continue;
+                    Rectangle r=l.getCellBounds(i,i);if(r!=null&&l.getVisibleRect().intersects(r)){
+                        Point pos=l.getLocationOnScreen();return new Point(pos.x+r.x+r.width/2,pos.y+r.y+r.height/2);
+                    }
+                }
+            }return null;
+        });
+    }
+    static Point dialogButton(String wanted,String dialogTitle)throws Exception{
+        return edt(()->{
+            for(Window w:Window.getWindows())if(w.isShowing()&&title(w).equals(dialogTitle)){
+                java.util.List<Component> a=new ArrayList<>();walk(w,a);
+                for(Component c:a)if(c.isEnabled()&&(text(c).equalsIgnoreCase(wanted)||text(c).equalsIgnoreCase(wanted+" "+wanted)))return center(c);
+            }return null;
+        });
+    }
+    static boolean visualStudioFirst()throws Exception{
+        return edt(()->{
+            for(Window w:Window.getWindows())if(w.isShowing()&&title(w).equals("Open Project Wizard")){
+                java.util.List<Component> a=new ArrayList<>();walk(w,a);
+                for(Component c:a)if(c instanceof JList<?> l&&l.getModel().getSize()>0&&Objects.toString(l.getModel().getElementAt(0)).trim().equals("Visual Studio"))return true;
+            }return false;
+        });
+    }
+    static void chooseVisualStudio()throws Exception{
+        Point vs=waitFor(()->listRow("Visual Studio","Open Project Wizard"),80);
+        if(vs==null)throw new IllegalStateException("Supported Visual Studio toolchain not detected in real CLion toolchain wizard");
+        click(vs);
+        if(!visualStudioFirst()){
+            Point up=dialogButton("Up","Open Project Wizard");
+            if(up==null)throw new IllegalStateException("Cannot make Visual Studio default in visible toolchain wizard");
+            click(up);
+        }
+        if(!visualStudioFirst())throw new IllegalStateException("Visual Studio is not first/default in the observed toolchain list");
+        dump("05-visual-studio-toolchain");
+        Point ok=waitFor(()->dialogButton("OK","Open Project Wizard"),45);
+        if(ok==null)throw new IllegalStateException("Visible toolchain dialog OK not available");
+        click(ok);
+    }
+    static boolean selectPrebuilt(boolean expected)throws Exception{
+        Object[] state=edt(()->{
+            for(Component c:components())if(c instanceof JCheckBox b&&Objects.toString(b.getText(),"").equals("Use bundled prebuilt SDK (faster, supported architecture/toolchain only)"))
+                return new Object[]{center(b),b.isSelected()};return null;
+        });
+        if(state==null)return false;
+        if((Boolean)state[1]!=expected)click((Point)state[0]);
+        return edt(()->{
+            for(Component c:components())if(c instanceof JCheckBox b&&Objects.toString(b.getText(),"").equals("Use bundled prebuilt SDK (faster, supported architecture/toolchain only)"))return b.isSelected()==expected;
+            return false;
+        });
+    }
+    static boolean hasCompilerCache()throws Exception{
+        if(!Files.exists(project.resolve("CMakeLists.txt")))return false;
+        try(var paths=Files.walk(project,8)){
+            for(Path p:paths.filter(x->x.getFileName().toString().equals("CMakeCXXCompiler.cmake")).toList()){
+                String data=Files.readString(p);
+                if(data.contains("CMAKE_CXX_COMPILER_ID \"MSVC\""))return true;
+            }
+        }return false;
+    }
+    static boolean executableExists()throws Exception{
+        try(var paths=Files.walk(project,8)){
+            return paths.anyMatch(p->p.getFileName().toString().equalsIgnoreCase("ege-demo.exe")&&Files.isRegularFile(p));
+        }
+    }
+    static void closeProject()throws Exception{
+        key(KeyEvent.VK_A,KeyEvent.VK_CONTROL,KeyEvent.VK_SHIFT);
+        Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection("Close Project"),null);
+        key(KeyEvent.VK_V,KeyEvent.VK_CONTROL);
+        Point action=waitFor(()->{
+            Point p=listRow("Close Project",null);
+            return p!=null?p:button("Close Project");
+        },15);
+        if(action==null){dump("close-project-action-not-found");throw new IllegalStateException("Could not locate exact Close Project IDE action");}
+        click(action);
+        // A result may dispatch on click; only press Enter if the same
+        // exact action remains visible, never on a different window.
+        Thread.sleep(800);
+        if(listRow("Close Project",null)!=null||button("Close Project")!=null)key(KeyEvent.VK_ENTER);
+    }
+    static void verifyMode(boolean prebuilt)throws Exception{
+        Path ege=project.resolve("ege");
+        if(prebuilt){
+            if(!Files.readString(ege.resolve("sdk.properties")).contains("sdk.commit=eb716456155bfa50f9b745e9fbd714e50e39bd3e")
+                ||!Files.readString(ege.resolve("source-commit.txt")).strip().equals("a65315017ea7b5794a4634aef0583992356042e7")
+                ||!Files.isRegularFile(ege.resolve("lib/msvc/x64/graphics.lib"))||Files.exists(ege.resolve("src/graphics.cpp")))
+                throw new IllegalStateException("Generated prebuilt mode provenance does not match final canonical SDK");
+        }else{
+            if(!Files.readString(ege.resolve("source.properties")).contains("ege.commit=a65315017ea7b5794a4634aef0583992356042e7")
+                ||!Files.isRegularFile(ege.resolve("src/graphics.cpp"))||Files.exists(ege.resolve("sdk.properties")))
+                throw new IllegalStateException("Generated source provenance/mode does not match final core");
+        }
+        write("Exact generated native resource mode and provenance verified.");
+    }
+    static void runMode(Path allOut,Path projects,boolean prebuilt)throws Exception{
+        String mode=prebuilt?"prebuilt":"source";
+        out=allOut.resolve(mode);project=projects.resolve("xege GUI 测试 "+mode);Files.createDirectories(out);
+        Point entry=waitFor(()->button("New Project"),100);
+        dump("01-welcome");
+        if(entry==null)throw new IllegalStateException("Visible New Project action not found");
+        click(entry);Thread.sleep(1500);dump("02-wizard");
+        Point ege=waitFor(ClionWizardProbe::egeRow,30);
+        if(ege==null)throw new IllegalStateException("Xege (EGE) provider not visible");
+        click(ege);Thread.sleep(700);dump("03-xege-selected");
+        if(!selectPrebuilt(prebuilt))throw new IllegalStateException("Could not verify actual prebuilt/source checkbox selection");
+        Point loc=waitFor(ClionWizardProbe::locationField,15);
+        if(loc==null)throw new IllegalStateException("Project Location field not identified");
+        click(loc);key(KeyEvent.VK_A,KeyEvent.VK_CONTROL);
+        Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(project.toString()),null);
+        key(KeyEvent.VK_V,KeyEvent.VK_CONTROL);dump("04-project-location");
+        Point create=waitFor(()->button("Create"),30);
+        if(create==null)throw new IllegalStateException("Enabled Create button not found");
+        click(create);
+        // First clean profile's bundled MinGW is not the pinned SDK GCC 13.1.
+        // Select the actual supported installed Visual Studio toolchain by its visible UI.
+        if(prebuilt)chooseVisualStudio();
+        long until=System.nanoTime()+120_000_000_000L;
+        boolean cmake=false;
+        while(System.nanoTime()<until){
+            guard();if(hasCompilerCache()){cmake=true;break;}Thread.sleep(1500);
+        }
+        dump("06-cmake");
+        if(!cmake)throw new IllegalStateException("No automatically linked MSVC CMake compiler cache; do not force mismatched SDK");
+        verifyMode(prebuilt);
+        Point run=waitFor(()->button("Run 'ege-demo'"),60);
+        if(run==null)throw new IllegalStateException("Actual IDE Run ege-demo action unavailable");
+        click(run);
+        long runUntil=System.nanoTime()+(prebuilt?180L:330L)*1_000_000_000L;
+        boolean built=false;
+        while(System.nanoTime()<runUntil){
+            guard();if(executableExists()){built=true;break;}Thread.sleep(1500);
+        }
+        dump("07-run");
+        if(!built)throw new IllegalStateException("IDE Run did not generate ege-demo.exe before mode-specific timeout");
+        Files.writeString(out.resolve("ui-result.txt"),"BUILD_RUN_REQUESTED");
+        write("Actual wizard and MSVC configure accepted; waiting independent owned native HWND/exit.");
+        long exitDeadline=System.nanoTime()+60_000_000_000L;
+        while(System.nanoTime()<exitDeadline&&!Files.exists(out.resolve("native-closed.ok")))Thread.sleep(500);
+        if(!Files.exists(out.resolve("native-closed.ok")))throw new IllegalStateException("Native HWND exit not confirmed");
+        if(prebuilt)closeProject();
+    }
     static void drive(){
-        String mode="BLOCKED";
+        Path allOut=null;
         try{
-            out=Path.of(System.getProperty("xege.qa.out"));
-            project=Path.of(System.getProperty("xege.qa.project"));
-            Files.createDirectories(out);
+            allOut=Path.of(System.getProperty("xege.qa.out"));
+            Path projects=Path.of(System.getProperty("xege.qa.project"));
+            out=allOut.resolve("prebuilt");Files.createDirectories(out);
             Thread.sleep(7000);robot=new Robot();robot.setAutoDelay(40);
-            Point entry=waitFor(()->button("New Project"),100);
-            dump("01-welcome");
-            if(entry==null)throw new IllegalStateException("Visible New Project action not found");
-            click(entry);
-            Thread.sleep(1500);dump("02-wizard");
-            Point ege=waitFor(ClionWizardProbe::egeRow,30);
-            if(ege==null)throw new IllegalStateException("Xege (EGE) provider not visible");
-            click(ege);Thread.sleep(700);dump("03-xege-selected");
-            Point loc=waitFor(ClionWizardProbe::locationField,15);
-            if(loc==null)throw new IllegalStateException("Project Location field not identified");
-            click(loc);key(KeyEvent.VK_A,KeyEvent.VK_CONTROL);
-            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(project.toString()),null);
-            key(KeyEvent.VK_V,KeyEvent.VK_CONTROL);
-            dump("04-project-location");
-            Point create=waitFor(()->button("Create"),30);
-            if(create==null)throw new IllegalStateException("Enabled Create button not found");
-            click(create);
-            long until=System.nanoTime()+120_000_000_000L;
-            boolean cmake=false;while(System.nanoTime()<until){
-                guard();
-                if(Files.exists(project.resolve("CMakeLists.txt"))){
-                    try(var paths=Files.walk(project,5)){if(paths.anyMatch(p->p.getFileName().toString().equals("CMakeCache.txt"))){cmake=true;break;}}
-                }Thread.sleep(1500);
-            }
-            dump("05-cmake");
-            if(!cmake)throw new IllegalStateException("No automatically linked CMake cache");
-            // Wait a bounded interval for model/indexing, invoke standard IDE Run.
-            Thread.sleep(5000);key(KeyEvent.VK_F10,KeyEvent.VK_SHIFT);
-            Thread.sleep(30000);
-            dump("06-run");
-            try(var paths=Files.walk(project,7)){
-                if(!paths.anyMatch(p->p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".exe")&&p.getFileName().toString().toLowerCase(Locale.ROOT).contains("ege-demo")))
-                    throw new IllegalStateException("No generated ege-demo.exe from IDE Run");
-            }
-            // PS host independently requires actual owned native EGE HWND and exit.
-            mode="BUILD_RUN_REQUESTED";write("UI accepted new project and auto CMake cache; actual native HWND must be independently verified.");
+            runMode(allOut,projects,true);
+            runMode(allOut,projects,false);
+            Files.writeString(allOut.resolve("overall-result.txt"),"BOTH_MODES_COMPLETE");
         }catch(Throwable e){
             try{write(e.getClass().getName()+" "+e.getMessage());dump("blocked");}catch(Exception ignored){}
-        }finally{
-            try{Files.writeString(out.resolve("ui-result.txt"),mode);}catch(Exception ignored){}
+            try{if(out!=null)Files.writeString(out.resolve("ui-result.txt"),"BLOCKED");if(allOut!=null)Files.writeString(allOut.resolve("overall-result.txt"),"BLOCKED");}catch(Exception ignored){}
         }
     }
 }
