@@ -17,6 +17,7 @@ dependencies {
 intellij {
     version.set("2023.3")
     type.set("CL") // CLion
+    downloadSources.set(false)
     plugins.set(listOf("com.intellij.clion"))
     // 1.x 插件默认会自动补上与开发 SDK 相同分支的 until-build。
     // 关闭自动补丁，使用 plugin.xml 中仅含 since-build 的开放式兼容范围。
@@ -45,6 +46,14 @@ tasks {
     }
     publishPlugin {
         token.set(System.getenv("PUBLISH_TOKEN"))
+    }
+    runPluginVerifier {
+        // Baseline verification is part of the build; CI also verifies the same
+        // delivered ZIP against the exact current CLion release.
+        ideVersions.set(listOf(providers.gradleProperty("clionVerifierIde").getOrElse("CL-2023.3")))
+        providers.gradleProperty("clionVerifierZip").orNull?.let {
+            distributionFile.set(file(it))
+        }
     }
     runIde {
         // 使用默认的 IDEA 实例进行调试
@@ -101,4 +110,34 @@ tasks.register("checkClionVersion") {
 
         println("✓ 未设置 untilBuild；插件不会因 IDE 主版本升级而被元数据阻止安装")
     }
+}
+
+// Fail before compiling if resources are stale, incomplete, or contain unpinned precompiled binaries.
+val verifyBundledAssets by tasks.registering(Exec::class) {
+    commandLine("python3", "scripts/package_ege_source.py", "--check")
+}
+tasks.processResources { dependsOn(verifyBundledAssets) }
+val testSourcePackaging by tasks.registering(Exec::class) {
+    group = "verification"
+    commandLine("python3", "-m", "unittest", "discover", "-s", "tests", "-p", "test_source_packaging.py", "-v")
+}
+tasks.test { dependsOn(testSourcePackaging) }
+
+// A tiny test launcher, without unpacked plugin classes/resources, exercises the ZIP in CI.
+val nativeSmokeTool by tasks.registering(Jar::class) {
+    dependsOn(tasks.testClasses)
+    archiveFileName.set("native-smoke-tool.jar")
+    from(sourceSets.test.get().output) {
+        include("org/xege/project/EgeNativeSmokeTool*.class")
+    }
+}
+tasks.register<Sync>("stageNativeSmokeRuntime") {
+    dependsOn(nativeSmokeTool)
+    into(layout.buildDirectory.dir("native-smoke-runtime"))
+    from(nativeSmokeTool)
+    from(provider {
+        configurations.testRuntimeClasspath.get().filter {
+            it.name.matches(Regex("kotlin-stdlib-[0-9].*\\.jar"))
+        }
+    })
 }

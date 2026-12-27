@@ -12,7 +12,8 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     
     steps:
       - name: Checkout code
@@ -28,14 +29,17 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Run tests
-        run: ./gradlew test
+      - name: Test and build formal plugin ZIP and native test runtime
+        run: ./gradlew test buildPlugin stageNativeSmokeRuntime
 
-      - name: Build plugin
-        run: ./gradlew buildPlugin
+      - name: Verify resources in the delivered ZIP
+        run: python3 scripts/check_plugin_zip.py build/distributions/*.zip --report build/reports/plugin-zip-validation.json
 
       - name: Verify plugin
         run: ./gradlew verifyPlugin
+
+      - name: Run JetBrains Plugin Verifier on minimum supported CLion
+        run: ./gradlew runPluginVerifier
 
       - name: Check CLion version compatibility
         run: ./gradlew checkClionVersion
@@ -46,4 +50,133 @@ jobs:
         with:
           name: plugin-artifact
           path: build/distributions/*.zip
+          retention-days: 7
+
+      - name: Upload native test kit using the same plugin ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-build-kit
+          path: |
+            build/distributions/*.zip
+            build/native-smoke-runtime/*.jar
+          if-no-files-found: error
+          retention-days: 7
+
+  verify-current-clion:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: temurin
+          cache: gradle
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugin-artifact
+          path: build/current-clion-verifier
+      - name: Verify exact delivered ZIP against CLion 2026.3.2.1
+        shell: bash
+        run: |
+          shopt -s nullglob
+          zips=(build/current-clion-verifier/*.zip)
+          test "${#zips[@]}" -eq 1
+          ./gradlew runPluginVerifier -x buildPlugin -PclionVerifierIde=CL-2026.3.2.1 "-PclionVerifierZip=${zips[0]}"
+      - name: Upload current CLion verifier reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: current-clion-verifier
+          path: build/reports/pluginVerifier/
+          if-no-files-found: warn
+
+  native:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: temurin
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-build-kit
+          path: build/native-kit
+      - name: Install Linux native build and window dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build pkg-config libcairo2-dev libx11-dev xvfb xauth
+      - name: Generate from formal ZIP and build native projects in paths with spaces
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            python scripts/native_plugin_smoke.py --kit build/native-kit --linux-window
+          else
+            python scripts/native_plugin_smoke.py --kit build/native-kit
+          fi
+      - name: Upload native logs and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-verification-${{ matrix.os }}
+          path: |
+            build/native-ci/**/*.log
+            build/native-ci/report.json
+          retention-days: 7
+
+
+  native-clion-mingw:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: temurin
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-build-kit
+          path: build/native-kit
+      - name: Download the exact SDK CLion GCC profile
+        shell: pwsh
+        run: |
+          $url = "https://github.com/brechtsanders/winlibs_mingw/releases/download/13.1.0-16.0.5-11.0.0-msvcrt-r5/winlibs-x86_64-posix-seh-gcc-13.1.0-mingw-w64msvcrt-11.0.0-r5.7z"
+          $archive = Join-Path $env:RUNNER_TEMP "clion-gcc.7z"
+          $dest = Join-Path $env:RUNNER_TEMP "clion-gcc"
+          curl.exe --fail --location --silent --show-error $url --output $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash.ToLower() -ne "4aa182a6ecf05140e66189ef38673482cb910164d2b8ee65c9297b080445deb5") { throw "Compiler checksum mismatch" }
+          7z x $archive "-o$dest" -y
+          if ($LASTEXITCODE -ne 0) { throw "Compiler extraction failed" }
+          $bin = (Get-ChildItem $dest -Filter "g++.exe" -Recurse | Select-Object -First 1).Directory.FullName
+          if (-not $bin) { throw "Compiler missing" }
+          Add-Content $env:GITHUB_PATH $bin
+          Add-Content $env:GITHUB_ENV "CLION_GCC_BIN=$bin"
+      - name: Generate both modes from formal ZIP using CLion GCC
+        shell: pwsh
+        run: python scripts/native_plugin_smoke.py --kit build/native-kit --windows-mingw "$env:CLION_GCC_BIN"
+      - name: Upload native MinGW report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-verification-clion-mingw
+          path: |
+            build/native-ci/**/*.log
+            build/native-ci/report.json
           retention-days: 7

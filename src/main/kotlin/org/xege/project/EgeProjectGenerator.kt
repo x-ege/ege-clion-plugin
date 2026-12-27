@@ -1,6 +1,8 @@
 package org.xege.project
 
 import com.intellij.facet.ui.ValidationResult
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.module.Module
 import com.intellij.openapi.progress.ProgressIndicator
@@ -11,6 +13,7 @@ import com.intellij.openapi.ui.ValidationInfo
 import com.intellij.openapi.util.IconLoader
 import com.intellij.openapi.vfs.VirtualFile
 import com.jetbrains.cidr.cpp.cmake.projectWizard.generators.CLionProjectGenerator
+import com.jetbrains.cidr.cpp.cmake.workspace.CMakeWorkspace
 import com.intellij.platform.ProjectGeneratorPeer
 import org.xege.XegeBundle
 import java.awt.BorderLayout
@@ -239,8 +242,8 @@ private fun getDemoLabel(): String = XegeBundle.message("options.demo.label")
  * 保存项目创建选项
  */
 data class EgeProjectSettings(
-    val useSourceCode: Boolean = false,
-    val demoOption: DemoOption = DemoOptionsManager.getDemoOptions().first()
+    val demoOption: DemoOption = DemoOptionsManager.getDemoOptions().first(),
+    val prebuilt: Boolean = false
 )
 
 /**
@@ -309,7 +312,7 @@ class DemoComboBoxRenderer : DefaultListCellRenderer() {
  * 在新建项目向导中显示项目选项
  */
 class EgeProjectGeneratorPeer : ProjectGeneratorPeer<EgeProjectSettings> {
-    private val useSourceCodeCheckbox = JCheckBox(XegeBundle.message("options.checkbox.use.source"), false)
+    private val sourceLabel = JCheckBox(XegeBundle.message("options.label.prebuilt"), false)
     private val demoOptions = DemoOptionsManager.getDemoOptions()
     private val demoOptionComboBox = JComboBox(demoOptions)
     private val descriptionLabel = JLabel()
@@ -339,8 +342,8 @@ class EgeProjectGeneratorPeer : ProjectGeneratorPeer<EgeProjectSettings> {
         optionsPanel.add(Box.createVerticalStrut(10))
 
         // 添加复选框
-        useSourceCodeCheckbox.alignmentX = Component.LEFT_ALIGNMENT
-        optionsPanel.add(useSourceCodeCheckbox)
+        sourceLabel.alignmentX = Component.LEFT_ALIGNMENT
+        optionsPanel.add(sourceLabel)
 
         optionsPanel.add(Box.createVerticalStrut(15))
 
@@ -395,8 +398,8 @@ class EgeProjectGeneratorPeer : ProjectGeneratorPeer<EgeProjectSettings> {
 
     override fun getSettings(): EgeProjectSettings {
         return EgeProjectSettings(
-            useSourceCode = useSourceCodeCheckbox.isSelected,
-            demoOption = demoOptionComboBox.selectedItem as DemoOption
+            demoOption = demoOptionComboBox.selectedItem as DemoOption,
+            prebuilt = sourceLabel.isSelected
         )
     }
 
@@ -429,6 +432,14 @@ class EgeProjectGenerator : CLionProjectGenerator<EgeProjectSettings>() {
     override fun getName(): String = XegeBundle.message("generator.name")
 
     override fun getDescription(): String = XegeBundle.message("generator.description")
+
+    // CLion defaults custom generators to Other, below the bundled web templates.
+    // Keep this C++ project type visible alongside C++ Executable and C++ Library.
+    override fun getGroupName(): String = "C++"
+
+    override fun getGroupDisplayName(): String = "C++"
+
+    override fun getGroupOrder(): Int = GroupOrders.CPP.order
 
     override fun getLogo(): Icon? {
         return try {
@@ -481,9 +492,12 @@ class EgeProjectGenerator : CLionProjectGenerator<EgeProjectSettings>() {
         settings: EgeProjectSettings,
         module: Module
     ) {
-        logger.info("Starting EGE project generation at: ${baseDir.path}, useSourceCode: ${settings.useSourceCode}")
+        super.generateProject(project, baseDir, settings, module)
+        logger.info("Starting EGE project generation at: ${baseDir.path}, pinned native sources")
 
-        ProgressManager.getInstance().run(object : Task.Backgroundable(project, XegeBundle.message("generator.task.title"), false) {
+        ProgressManager.getInstance().run(object : Task.Modal(project, XegeBundle.message("generator.task.title"), true) {
+            @Volatile private var publicationCompleted = false
+
             override fun run(indicator: ProgressIndicator) {
                 indicator.isIndeterminate = false
                 indicator.fraction = 0.0
@@ -491,49 +505,42 @@ class EgeProjectGenerator : CLionProjectGenerator<EgeProjectSettings>() {
 
                 try {
                     // 复制 cmake_template 目录中的所有文件到项目目录
-                    copyTemplateFiles(baseDir, settings, indicator)
+                    ResourceCopyHelper.generateProject(File(baseDir.path), settings.demoOption.fileName, indicator, settings.prebuilt)
+                    publicationCompleted = true
 
                     indicator.fraction = 1.0
                     indicator.text = XegeBundle.message("generator.task.complete")
 
                     logger.info("EGE project generated successfully at: ${baseDir.path}")
+                } catch (e: com.intellij.openapi.progress.ProcessCanceledException) {
+                    throw e
                 } catch (e: Exception) {
                     logger.error("Failed to generate EGE project", e)
                     throw RuntimeException(XegeBundle.message("generator.error.failed", e.message ?: "Unknown error"), e)
                 }
             }
+
+            override fun onSuccess() = linkPublishedProject()
+
+            override fun onCancel() {
+                // Cancellation before publication leaves the target intact. After the
+                // commit boundary, finish linking the already-generated project.
+                if (publicationCompleted) linkPublishedProject()
+            }
+
+            private fun linkPublishedProject() {
+                // Copying files is disk I/O; VFS/PSI updates must not run in
+                // the modal progress context. Wait for a write-safe EDT turn.
+                ApplicationManager.getApplication().invokeLater({
+                    if (!project.isDisposed && baseDir.isValid) {
+                        baseDir.refresh(false, true)
+                        // Match the built-in CMake wizard: link the directory
+                        // explicitly so CLion loads targets and run configurations.
+                        linkGeneratedCMakeProject(CMakeWorkspace.getInstance(project), File(baseDir.path))
+                    }
+                }, ModalityState.nonModal(), project.disposed)
+            }
         })
     }
 
-    /**
-     * 从插件资源中复制模板文件到目标目录
-     */
-    private fun copyTemplateFiles(targetDir: VirtualFile, settings: EgeProjectSettings, indicator: ProgressIndicator) {
-        val targetPath = File(targetDir.path)
-
-        try {
-            // 第一步：复制 cmake 模板文件 (30%)
-            indicator.fraction = 0.1
-            indicator.text = XegeBundle.message("generator.task.copying.cmake")
-            ResourceCopyHelper.copyCMakeTemplateFiles(targetPath, settings.useSourceCode, settings.demoOption.fileName)
-
-            // 第二步：根据选项复制对应的 EGE 资源
-            indicator.fraction = 0.4
-            indicator.text = if (settings.useSourceCode) {
-                XegeBundle.message("generator.task.copying.source")
-            } else {
-                XegeBundle.message("generator.task.copying.library")
-            }
-            ResourceCopyHelper.copyEgeLibrary(targetPath, settings.useSourceCode, indicator)
-
-            indicator.fraction = 1.0
-            indicator.text = XegeBundle.message("generator.task.file.copy.complete")
-
-            // 刷新虚拟文件系统
-            targetDir.refresh(false, true)
-        } catch (e: Exception) {
-            logger.error("Failed to copy template files", e)
-            throw e
-        }
-    }
 }
