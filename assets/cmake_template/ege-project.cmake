@@ -41,8 +41,14 @@ function(_ege_attach_targets directory)
                 configure_file("${_ege_project_root}/${_image}" "${CMAKE_BINARY_DIR}/${_image}" COPYONLY)
             endforeach()
             # Generated script avoids a target-location dependency cycle on older CMake.
+            # Several executable targets may copy to the same output directory in parallel.
+            string(CONCAT _asset_script
+                "string(SHA256 _asset_dir_id \"$<TARGET_FILE_DIR:${_target}>\")\n"
+                "file(LOCK \"${CMAKE_BINARY_DIR}/CMakeFiles/xege-assets-\${_asset_dir_id}.lock\" GUARD PROCESS TIMEOUT 60)\n"
+                "file(MAKE_DIRECTORY \"$<TARGET_FILE_DIR:${_target}>\")\n"
+                "file(COPY \"${_ege_project_root}/getimage.png\" \"${_ege_project_root}/getimage.jpg\" DESTINATION \"$<TARGET_FILE_DIR:${_target}>\")\n")
             file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ege-assets-${_asset_id}-$<CONFIG>.cmake"
-                CONTENT "file(MAKE_DIRECTORY \"$<TARGET_FILE_DIR:${_target}>\")\nfile(COPY \"${_ege_project_root}/getimage.png\" \"${_ege_project_root}/getimage.jpg\" DESTINATION \"$<TARGET_FILE_DIR:${_target}>\")\n")
+                CONTENT "${_asset_script}")
             add_custom_target(${_asset_target}
                 COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_BINARY_DIR}/ege-assets-${_asset_id}-$<CONFIG>.cmake")
             add_dependencies(${_target} ${_asset_target})
