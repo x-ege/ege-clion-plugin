@@ -61,7 +61,7 @@ def main():
 
         assert {'assets/' + n for n in SDK_ARCHIVES} <= actual, 'Missing pinned SDK archives'
         assert resources['assets/ege_bundle/source-commit.txt'].decode().strip() == EGE_COMMIT, 'Wrong SDK core pin'
-        assert 'sdk.commit=eb716456155bfa50f9b745e9fbd714e50e39bd3e' in resources['assets/ege_bundle/sdk.properties'].decode(), 'Wrong SDK pin'
+        assert 'sdk.commit=5f3f569ff8753ffbe348e676388cfa3bf29d6218' in resources['assets/ege_bundle/sdk.properties'].decode(), 'Wrong SDK pin'
         check_required_resources(resources['assets/resource-required.txt'], (n.removeprefix('assets/') for n in actual))
         pins = resources['assets/ege_src/source.properties'].decode()
         assert EGE_COMMIT in pins and CCAP_COMMIT in pins, 'Wrong source pins'

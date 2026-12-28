@@ -35,10 +35,10 @@ python3 scripts/package_ege_source.py --check
 ./gradlew test buildPlugin
 ```
 
-预编译 SDK 固定于 x-ege/xege-sdk eb716456155bfa50f9b745e9fbd714e50e39bd3e，macOS universal、Linux x86_64、Windows MSVC x86/x64 与 MinGW x64。Windows 预编译模式默认 CLion GCC 13.1.0（POSIX/MSVCRT/SEH），其他已验证 MinGW 工具链显式设置 `-DEGE_MINGW_VARIANT=mingw64|codeblocks|redpanda`（单选匹配值）；SDK 会严格核对版本、CRT、线程和异常模型，不匹配请使用默认源码模式。其他架构使用源码模式。
+预编译 SDK 固定于 x-ege/xege-sdk 5f3f569ff8753ffbe348e676388cfa3bf29d6218，macOS universal、Linux x86_64、Windows MSVC x86/x64 与 MinGW x64。Windows 预编译模式默认 CLion GCC 13.1.0（POSIX/MSVCRT/SEH），其他已验证 MinGW 工具链显式设置 `-DEGE_MINGW_VARIANT=mingw64|codeblocks|redpanda`（单选匹配值）；SDK 会严格核对版本、CRT、线程和异常模型，不匹配请使用默认源码模式。其他架构使用源码模式。
 
-本候选的预编译资源逐文件核对自 SDK 26.12.0 候选 ZIP（SHA-256：
-`6399b80d3f4948f0b3e955eba49ed71620c2926e94db4bc4eddd2a30416926e9`）；源码资源从上述固定 Git 提交导出。此校验记录不表示正式发布。
+本插件候选的预编译资源逐文件核对自 SDK 26.12.0 正式构建 ZIP（SHA-256：
+`c6895292bc463982c46079cdc588475e7e48dec1f66c6a21d5b40e047e3e30fd`）；源码资源从上述固定 Git 提交导出。此校验记录不表示 SDK 或插件已公开发布。
 
 注意：CI 验证的是精确匹配的 WinLibs GCC 13.1.0 工具链，不代表所有新版 CLion 自带的 MinGW 都可直接使用预编译库。如果 IDE 中的实际工具链不匹配 SDK 声明，保持默认源码模式或显式配置匹配的工具链；不要通过跳过 ABI 检查来强行链接。
 
