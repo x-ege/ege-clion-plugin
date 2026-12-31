@@ -119,7 +119,7 @@ val verifyBundledAssets by tasks.registering(Exec::class) {
 tasks.processResources { dependsOn(verifyBundledAssets) }
 val testSourcePackaging by tasks.registering(Exec::class) {
     group = "verification"
-    commandLine("python3", "-m", "unittest", "discover", "-s", "tests", "-p", "test_source_packaging.py", "-v")
+    commandLine("python3", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py", "-v")
 }
 tasks.test { dependsOn(testSourcePackaging) }
 

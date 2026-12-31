@@ -11,7 +11,7 @@ ege_bundle/licenses/sdefl-sinfl-MIT-or-public-domain.txt
 ege_bundle/licenses/stb-MIT-or-public-domain.txt
 ege_bundle/sdk.properties
 ege_bundle/source-commit.txt
-ege_bundle/source/xege-26.12.0-source.tar.gz
+ege_bundle/source/xege-27.01.0-source.tar.gz
 ege_demos/camera_demo_screen.h
 ege_demos/getimage.jpg
 ege_demos/getimage.png

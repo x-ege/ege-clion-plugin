@@ -5,4 +5,8 @@ endif()
 project(ege-demo LANGUAGES C CXX)
 file(GLOB DEMO_SOURCE CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
 add_executable(ege-demo ${DEMO_SOURCE})
+if(MSVC)
+    # The generated/demo sources are UTF-8; leave execution encoding to the compiler.
+    target_compile_options(ege-demo PRIVATE /source-charset:utf-8)
+endif()
 include("${CMAKE_CURRENT_LIST_DIR}/ege-project.cmake")

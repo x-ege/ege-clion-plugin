@@ -10,7 +10,7 @@ import zipfile
 from pathlib import Path
 from source_assets import check_required_resources, validate_asset, validate_path, SDK_ARCHIVES
 
-EGE_COMMIT = 'a65315017ea7b5794a4634aef0583992356042e7'
+EGE_COMMIT = 'a0d52f36406b9487c8c1cf827829fb49ce452f98'
 CCAP_COMMIT = 'd1876005be7e7cc0c370fadd05dbac6c658c4a17'
 
 
@@ -61,7 +61,7 @@ def main():
 
         assert {'assets/' + n for n in SDK_ARCHIVES} <= actual, 'Missing pinned SDK archives'
         assert resources['assets/ege_bundle/source-commit.txt'].decode().strip() == EGE_COMMIT, 'Wrong SDK core pin'
-        assert 'sdk.commit=5f3f569ff8753ffbe348e676388cfa3bf29d6218' in resources['assets/ege_bundle/sdk.properties'].decode(), 'Wrong SDK pin'
+        assert 'sdk.commit=cf106c450b4387bb0018e181bafdd275f64c84c1' in resources['assets/ege_bundle/sdk.properties'].decode(), 'Wrong SDK pin'
         check_required_resources(resources['assets/resource-required.txt'], (n.removeprefix('assets/') for n in actual))
         pins = resources['assets/ege_src/source.properties'].decode()
         assert EGE_COMMIT in pins and CCAP_COMMIT in pins, 'Wrong source pins'
