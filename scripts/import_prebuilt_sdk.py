@@ -10,7 +10,7 @@ from pathlib import Path
 from package_ege_source import ROOT, ASSETS, MANIFEST, EGE_COMMIT, manifest, git
 from source_assets import validate_path
 
-SDK_COMMIT = '5f3f569ff8753ffbe348e676388cfa3bf29d6218'
+SDK_COMMIT = 'cf106c450b4387bb0018e181bafdd275f64c84c1'
 SDK_PATHS = ('include', 'lib', 'cmake', 'source-commit.txt', 'source-submodules.txt',
              'version.txt', 'artifact-provenance.json', 'component-provenance.json',
              'LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses', 'source')

@@ -29,16 +29,17 @@ int main()
     CHECK(ege::randomize(5489u) == 5489u);
     for (auto value : known) CHECK(ege::random(0) == value);
 
-    // The legacy explicit reseed path skipped its first 624th value.
-    // Contract now follows the standard sequence continuously, including
-    // its first two state boundaries (and remains reproducible after reseed).
+    // Preserve the historical Windows explicit-reseed sequence: skip the
+    // first 624th raw value exactly once, then continue through state boundaries.
     ege::randomize(5489u);
     std::mt19937 seeded_reference(5489u);
     for (int i = 0; i < 1250; ++i) {
+        if (i == 623) seeded_reference.discard(1);
         const unsigned int actual = ege::random(0);
         CHECK(actual == seeded_reference());
-        if (i == 623) CHECK(actual == 4020325887u);
-        if (i == 624) CHECK(actual == 4178893912u);
+        if (i == 622) CHECK(actual == 2227348307u);
+        if (i == 623) CHECK(actual == 4178893912u);
+        if (i == 624) CHECK(actual == 610818241u);
     }
 
     // Legacy Windows normalized each raw word by exactly 2^32, not
